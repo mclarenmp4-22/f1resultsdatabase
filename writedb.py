@@ -661,6 +661,74 @@ def save_scraped_schedule(cursor, grandprix_name, grandprix_id, schedule):
         }, grandprix_id)
 
 
+_chicanef1_season_urls = {}
+
+
+def save_chicanef1_race_start_time(cursor, year, round_number, grandprix_name, grandprix_id):
+    """Populate Race start time for 1950-1961 from chicanef1.com if not already set."""
+    from zoneinfo import ZoneInfo
+    from scrapers.scrape_chicanef1_start_times import fetch_season_race_urls, scrape_race_start_time
+
+    cursor.execute(
+        "SELECT SessionNumber, StartTimeTimestampUTC, SessionTimezone FROM Sessions WHERE GrandPrixID = ? AND SessionName = 'Race' ORDER BY ID LIMIT 1",
+        (grandprix_id,),
+    )
+    existing = cursor.fetchone()
+    if existing and existing[1] is not None:
+        return
+
+    if year not in _chicanef1_season_urls:
+        _chicanef1_season_urls[year] = fetch_season_race_urls(year)
+    race_url = _chicanef1_season_urls[year].get(round_number)
+    if not race_url:
+        return
+
+    start_hhmm = scrape_race_start_time(race_url)
+    if not start_hhmm:
+        return
+
+    cursor.execute("SELECT Date, CircuitID FROM GrandsPrix WHERE ID = ?", (grandprix_id,))
+    gp_row = cursor.fetchone()
+    if not gp_row or not gp_row[0]:
+        return
+    race_date_str, circuit_id = gp_row
+
+    tz_name = existing[2] if existing and existing[2] else None
+    if not tz_name and circuit_id:
+        cursor.execute("SELECT Latitude, Longitude FROM Circuits WHERE ID = ?", (circuit_id,))
+        coords = cursor.fetchone()
+        if coords and coords[0] is not None and coords[1] is not None:
+            tz_name = timezone_finder.timezone_at(lat=coords[0], lng=coords[1])
+
+    hour, minute = map(int, start_hhmm.split(':'))
+    race_date = datetime.date.fromisoformat(race_date_str[:10])
+    tz = ZoneInfo(tz_name) if tz_name else datetime.timezone.utc
+    start_local = datetime.datetime(race_date.year, race_date.month, race_date.day, hour, minute, tzinfo=tz)
+    start_utc = start_local.astimezone(datetime.timezone.utc)
+
+    if existing:
+        session_number = existing[0]
+    else:
+        cursor.execute("SELECT COALESCE(MAX(SessionNumber), 0) + 1 FROM Sessions WHERE GrandPrixID = ?", (grandprix_id,))
+        session_number = cursor.fetchone()[0]
+
+    upsert_session_record(cursor, grandprix_name, {
+        'name': 'Race',
+        'sessionnumber': session_number,
+        'wassessioncancelled': False,
+        'starttimetimestamputc': int(start_utc.timestamp()),
+        'endtimetimestamputc': None,
+        'starttimetimestamp': int(start_utc.timestamp() + start_local.utcoffset().total_seconds()),
+        'endtimetimestamp': None,
+        'precisestarttime': True,
+        'startdtutc': start_utc,
+        'enddtutc': None,
+        'startdt': start_local,
+        'enddt': None,
+        'timezone': tz_name,
+    }, grandprix_id)
+
+
 def scq_gap(text):
     text = text.strip()
     return None if text in ('', '-', '?') else float(text.replace('+', ''))
@@ -5388,6 +5456,8 @@ for season in seasons[index:]:
         scq_scraper = get_scq_scraper(year, grandsprix.index(grandprix) + 1)
         scq_schedule = scq_scraper.scrape_schedule()
         save_scraped_schedule(cur, gp, race_info['race_number'], scq_schedule)
+        if 1950 <= year <= 1961:
+            save_chicanef1_race_start_time(cur, year, grandsprix.index(grandprix) + 1, gp, race_info['race_number'])
         ensure_combined_qualifying_session(cur, gp, race_info['race_number'], year)
         ensure_combined_qualifying_session(cur, gp, race_info['race_number'], year, sprint=True)
         save_race_control_messages(cur, year, grandsprix.index(grandprix) + 1, gp, race_info['race_number'])
