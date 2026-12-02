@@ -357,7 +357,11 @@ def fetch_url(url, retries=3, extra_headers=None):
                     "You have been IP blocked by statsf1.com. Please wait and try again after 24 hours."
                 )
             response.raise_for_status()
-            if "statsf1.com" in url:
+            parsed_host = urllib.parse.urlparse(url).hostname
+            if parsed_host and (
+                parsed_host == "statsf1.com"
+                or parsed_host.endswith(".statsf1.com")
+            ):
                 time.sleep(random.uniform(4, 15))
             return response
         except Exception as e:

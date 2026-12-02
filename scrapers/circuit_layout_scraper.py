@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import pytesseract
+from urllib.parse import urlparse
 headers = {
         "User-Agent": (
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -2661,6 +2662,8 @@ def parse_circuit_metadata(soup, fallback_name=None):
 #with five layouts fired five unthrottled requests back to back and got the connection reset.
 def fetch_url(url, retries=3, extra_headers=None):
     url = "https://" + url.replace("https://", "").replace("//", "/")
+    parsed_url = urlparse(url)
+    hostname = parsed_url.hostname or ""
     request_headers = dict(headers)
     if extra_headers:
         request_headers.update(extra_headers)
@@ -2683,7 +2686,7 @@ def fetch_url(url, retries=3, extra_headers=None):
                     "You have been IP blocked by statsf1.com. Please wait and try again later."
                 )
             response.raise_for_status()
-            if "statsf1.com" in url:
+            if hostname == "statsf1.com" or hostname.endswith(".statsf1.com"):
                 time.sleep(random.uniform(4, 15))
             return response
         except Exception as e:

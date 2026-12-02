@@ -49,6 +49,7 @@ import sys
 import time
 import unicodedata
 import urllib.request
+import urllib.parse
 from decimal import Decimal
 from pathlib import Path
 
@@ -118,7 +119,9 @@ def fetch_html(url, retries=3):
             if response.status_code == 302 and response.headers.get("location") == "https://www.statsf1.com/errors/GenericErrorPage.htm":
                 raise RuntimeError("You have been IP blocked by statsf1.com. Please wait and try again later.")
             response.raise_for_status()
-            if "statsf1.com" in url:
+            parsed = urllib.parse.urlparse(url)
+            host = (parsed.hostname or "").lower()
+            if host == "statsf1.com" or host.endswith(".statsf1.com"):
                 time.sleep(random.uniform(4, 15))
             return BeautifulSoup(response.content, "html.parser")
         except Exception as e:
