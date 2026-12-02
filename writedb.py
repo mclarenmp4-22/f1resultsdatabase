@@ -26,6 +26,10 @@ from scrapers.circuit_layout_scraper import (
     parse_circuit_metadata,
     save_circuit_layout_version,
 )
+from scrapers.pitwall_lap_times import (
+    assign_pitwall_comparison_times,
+    map_pitwall_driver_names,
+)
 from scrapers.telemetry_scraper import save_telemetry as download_telemetry
 from scrapers import scrape_race_times, scrape_tyre_history
 
@@ -4583,39 +4587,25 @@ def parse_lap_by_lap(linkhref, entrants, dataid=None, dataidrace=None, year=None
         # https://pitwall.app/analysis/compare-lap-times?season=76&race=1148&main_driver=541&compare_driver=614&button=
         open_url(f"https://pitwall.app/analysis/compare-lap-times?season={dataid}&race={dataidrace}")
         lxc = soup.find_all('span', {'input-id': 'main_driver'})
-        comparecounter = 1
+        pitwall_driver_names = map_pitwall_driver_names(
+            lxc, resolved_driver_map, normalize_name
+        )
         constructedurl = f"https://pitwall.app/analysis/compare-lap-times?season={dataid}&race={dataidrace}"
         if len(lxc) % 2 == 1:
             lxc.append(lxc[0])
-        for x in lxc:
-            if comparecounter == 1:
-                constructedurl += f"&main_driver={x['data-id']}"
-                comparecounter += 1
-            elif comparecounter == 2:
-                open_url(constructedurl + f"&compare_driver={x['data-id']}")
-                comparecounter = 1
-                constructedurl = f"https://pitwall.app/analysis/compare-lap-times?season={dataid}&race={dataidrace}"
-                laps = soup.find_all('div', class_='lap')
-                cacheddrivers = []
-                for lap in laps:
-                    findlapnumber = int(lap.find('div', class_='lap-number').text.strip().replace('Lap ', ''))
-
-                    maindriver = lap.find('div', class_='main-driver')
-                    if maindriver.find('div', class_ = 'time').text.strip() != '':
-                        driverposition = int(re.sub(r'\D', '', maindriver.find('span', class_='label').text.strip()))
-                        for entrant in output:
-                            if entrant['position'] == driverposition and entrant['lap'] == findlapnumber:
-                                entrant['time'] = maindriver.find('div', class_='time').text.strip()
-                                entrant['time_in_seconds'] = tts(maindriver.find('div', class_='time').text.strip())
-                                break
-                    comparedriver = lap.find('div', class_='compare-driver')
-                    if comparedriver.find('div', class_ = 'time').text.strip() != '':
-                        driverposition = int(re.sub(r'\D', '', comparedriver.find('span', class_='label').text.strip()))
-                        for entrant in output:
-                            if entrant['position'] == driverposition and entrant['lap'] == findlapnumber:
-                                entrant['time'] = comparedriver.find('div', class_='time').text.strip()
-                                entrant['time_in_seconds'] = tts(comparedriver.find('div', class_='time').text.strip())
-                                break   
+        for index in range(0, len(lxc), 2):
+            main_driver_id = lxc[index]["data-id"]
+            compare_driver_id = lxc[index + 1]["data-id"]
+            main_driver = pitwall_driver_names[main_driver_id]
+            compare_driver = pitwall_driver_names[compare_driver_id]
+            open_url(
+                f"{constructedurl}&main_driver={main_driver_id}"
+                f"&compare_driver={compare_driver_id}"
+            )
+            laps = soup.find_all('div', class_='lap')
+            assign_pitwall_comparison_times(
+                output, laps, main_driver, compare_driver, tts
+            )
     lap_index = {}
     for e in output:
         lap_index[(e["driver"], e["lap"])] = e
