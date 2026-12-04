@@ -76,7 +76,7 @@ jobs:
             exit 0
           fi
 
-          latest_tag=$(gh release view latest --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          latest_tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
           version="${latest_tag#v}"
           version="${version%%+*}"
           IFS='.' read -r major minor patch <<< "$version"

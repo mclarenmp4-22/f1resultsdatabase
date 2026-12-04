@@ -27,7 +27,8 @@ from scrapers.scrape_chicanef1_start_times import (
     DEFAULT_DELAY,
     DEFAULT_TIMEOUT,
     _make_session,
-    fetch_season_race_urls,
+    fetch_season_race_urls_by_name,
+    normalize_grand_prix_name,
     scrape_race_start_time,
 )
 
@@ -73,17 +74,6 @@ def update_start_times(db_path, seasons, races=None, dry_run=False, timeout=DEFA
         conn.close()
         return
 
-    years = sorted({row[2] for row in gp_rows})
-    placeholders = ",".join("?" for _ in years)
-    cur.execute(
-        f"""SELECT Season, RoundNumber FROM GrandsPrix
-            WHERE Season IN ({placeholders}) AND GrandPrixName LIKE ?""",
-        (*years, "%Indianapolis 500"),
-    )
-    indianapolis_rounds = {}
-    for year, round_num in cur.fetchall():
-        indianapolis_rounds.setdefault(year, []).append(round_num)
-
     season_urls = {}
     with _make_session() as http_session:
         for gp_id, gp_name, year, round_num, race_date_str, lat, lng in gp_rows:
@@ -103,17 +93,15 @@ def update_start_times(db_path, seasons, races=None, dry_run=False, timeout=DEFA
                 continue
 
             if year not in season_urls:
-                season_urls[year] = fetch_season_race_urls(
+                season_urls[year] = fetch_season_race_urls_by_name(
                     year, session=http_session, timeout=timeout, delay=delay
                 )
-            source_round = round_num - sum(
-                indy_round < round_num for indy_round in indianapolis_rounds.get(year, ())
-            )
-            race_url = season_urls[year].get(source_round)
+            source_name = normalize_grand_prix_name(gp_name)
+            race_url = season_urls[year].get(source_name)
             if not race_url:
                 print(
-                    f"[miss] {gp_name}: no ChicaneF1 URL for {year} source round "
-                    f"{source_round} (database round {round_num})"
+                    f"[miss] {gp_name}: no ChicaneF1 URL matching event name "
+                    f"'{source_name}' in {year}"
                 )
                 continue
 
