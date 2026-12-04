@@ -64,6 +64,16 @@ class ChicaneF1StartTimeTests(unittest.TestCase):
                     1, 1950, '1950 British Grand Prix', 1,
                     'Saturday, 13 May 1950', '1950-05-13', 1
                 );
+                INSERT INTO Sessions (
+                    ID, GrandPrix, SessionName, SessionNumber, WasSessionCancelled,
+                    StartTimeTimestampUTC, StartTimeTimestamp, IfPreciseStartTime,
+                    StartTimeinDatetimeUTC, StartTimeinDatetime, SessionTimezone, GrandPrixID
+                ) VALUES (
+                    1, '1950 British Grand Prix', 'Race', 1, 0,
+                    -619747200, -619747200, 0,
+                    '1950-05-13T00:00:00+00:00', '1950-05-13T00:00:00+00:00',
+                    'Europe/London', 1
+                );
                 """
             )
             conn.commit()
@@ -92,6 +102,29 @@ class ChicaneF1StartTimeTests(unittest.TestCase):
                     "Europe/London",
                 ),
             )
+
+            conn = sqlite3.connect(db_path)
+            precision = conn.execute(
+                "SELECT IfPreciseStartTime FROM Sessions WHERE GrandPrixID = 1 AND SessionName = 'Race'"
+            ).fetchone()[0]
+            conn.close()
+            self.assertEqual(precision, 1)
+
+            with (
+                patch.object(updater, "TimezoneFinder", _FakeTimezoneFinder),
+                patch.object(updater, "_make_session", return_value=_FakeSession()),
+                patch.object(
+                    updater,
+                    "fetch_season_race_urls",
+                    side_effect=AssertionError("precise start time should not be scraped again"),
+                ),
+                patch.object(
+                    updater,
+                    "scrape_race_start_time",
+                    side_effect=AssertionError("precise start time should not be overwritten"),
+                ),
+            ):
+                updater.update_start_times(db_path, seasons=[1950], delay=0)
 
 
 if __name__ == "__main__":

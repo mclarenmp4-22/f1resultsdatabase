@@ -1,11 +1,6 @@
 name: Backfill historical race start times
 
 on:
-  push:
-    branches:
-      - backfill/chicanef1-start-times
-    paths:
-      - .github/workflows/backfill-chicanef1-start-times.yml
   workflow_dispatch:
 
 permissions:
@@ -51,12 +46,12 @@ jobs:
 
       - name: Backfill 1950-1961 race start times
         run: |
-          before=$(python -c 'import sqlite3; c=sqlite3.connect("sessionresults.db"); print(c.execute("SELECT COUNT(*) FROM Sessions s JOIN GrandsPrix gp ON gp.ID = s.GrandPrixID WHERE gp.Season BETWEEN 1950 AND 1961 AND s.SessionName = '\''Race'\'' AND s.StartTimeTimestampUTC IS NOT NULL").fetchone()[0]); c.close()')
+          before=$(python -c 'import sqlite3; c=sqlite3.connect("sessionresults.db"); print(c.execute("SELECT COUNT(*) FROM Sessions s JOIN GrandsPrix gp ON gp.ID = s.GrandPrixID WHERE gp.Season BETWEEN 1950 AND 1961 AND s.SessionName = '\''Race'\'' AND s.StartTimeTimestampUTC IS NOT NULL AND s.IfPreciseStartTime = 1").fetchone()[0]); c.close()')
           python updaters/update_chicanef1_start_times.py --seasons 1950-1961
-          after=$(python -c 'import sqlite3; c=sqlite3.connect("sessionresults.db"); print(c.execute("SELECT COUNT(*) FROM Sessions s JOIN GrandsPrix gp ON gp.ID = s.GrandPrixID WHERE gp.Season BETWEEN 1950 AND 1961 AND s.SessionName = '\''Race'\'' AND s.StartTimeTimestampUTC IS NOT NULL").fetchone()[0]); c.close()')
-          echo "Race start times before: $before; after: $after"
+          after=$(python -c 'import sqlite3; c=sqlite3.connect("sessionresults.db"); print(c.execute("SELECT COUNT(*) FROM Sessions s JOIN GrandsPrix gp ON gp.ID = s.GrandPrixID WHERE gp.Season BETWEEN 1950 AND 1961 AND s.SessionName = '\''Race'\'' AND s.StartTimeTimestampUTC IS NOT NULL AND s.IfPreciseStartTime = 1").fetchone()[0]); c.close()')
+          echo "Precise race start times before: $before; after: $after"
           if (( after <= before )); then
-            echo "::error::Backfill did not add any race start times; refusing to publish."
+            echo "::error::Backfill did not add any precise race start times; refusing to publish."
             exit 1
           fi
           python -c 'import sqlite3; c=sqlite3.connect("sessionresults.db"); result=c.execute("PRAGMA quick_check").fetchone()[0]; c.close(); assert result == "ok", result'

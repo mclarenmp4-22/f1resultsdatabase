@@ -77,12 +77,13 @@ def update_start_times(db_path, seasons, races=None, dry_run=False, timeout=DEFA
     with _make_session() as http_session:
         for gp_id, gp_name, year, round_num, race_date_str, lat, lng in gp_rows:
             cur.execute(
-                "SELECT ID, SessionNumber, StartTimeTimestampUTC, SessionTimezone FROM Sessions "
+                "SELECT ID, SessionNumber, StartTimeTimestampUTC, SessionTimezone, IfPreciseStartTime "
+                "FROM Sessions "
                 "WHERE GrandPrixID = ? AND SessionName = 'Race' ORDER BY ID LIMIT 1",
                 (gp_id,),
             )
             existing = cur.fetchone()
-            if existing and existing[2] is not None:
+            if existing and existing[2] is not None and existing[4] == 1:
                 print(f"[skip] {gp_name}: already has start time")
                 continue
 
@@ -125,12 +126,12 @@ def update_start_times(db_path, seasons, races=None, dry_run=False, timeout=DEFA
                 session_id = existing[0]
                 cur.execute(
                     """UPDATE Sessions
-                       SET StartTimeTimestampUTC = COALESCE(StartTimeTimestampUTC, ?),
-                           StartTimeTimestamp = COALESCE(StartTimeTimestamp, ?),
-                           IfPreciseStartTime = COALESCE(IfPreciseStartTime, 1),
-                           StartTimeinDatetimeUTC = COALESCE(StartTimeinDatetimeUTC, ?),
-                           StartTimeinDatetime = COALESCE(StartTimeinDatetime, ?),
-                           SessionTimezone = COALESCE(SessionTimezone, ?)
+                       SET StartTimeTimestampUTC = ?,
+                           StartTimeTimestamp = ?,
+                           IfPreciseStartTime = 1,
+                           StartTimeinDatetimeUTC = ?,
+                           StartTimeinDatetime = ?,
+                           SessionTimezone = ?
                        WHERE ID = ?""",
                     (utc_ts, local_ts, utc_iso, local_iso, tz_name, session_id),
                 )
