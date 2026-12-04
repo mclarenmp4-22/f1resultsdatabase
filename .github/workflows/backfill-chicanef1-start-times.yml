@@ -1,0 +1,97 @@
+name: Backfill historical race start times
+
+on:
+  push:
+    branches:
+      - backfill/chicanef1-start-times
+    paths:
+      - .github/workflows/backfill-chicanef1-start-times.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  backfill-and-release:
+    if: github.ref == 'refs/heads/backfill/chicanef1-start-times'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install backfill dependencies
+        run: python -m pip install requests timezonefinder
+
+      - name: Download the latest database release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/latest-release"
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern sessionresults.zip --dir "$RUNNER_TEMP/latest-release"
+          python - <<'PY'
+          import os
+          import shutil
+          import zipfile
+          from pathlib import Path
+
+          archive = Path(os.environ["RUNNER_TEMP"]) / "latest-release" / "sessionresults.zip"
+          with zipfile.ZipFile(archive) as source:
+              matches = [item for item in source.infolist() if item.filename == "sessionresults.db"]
+              if len(matches) != 1:
+                  raise RuntimeError("The release archive must contain exactly one sessionresults.db")
+              with source.open(matches[0]) as db_source, Path("sessionresults.db").open("wb") as db_target:
+                  shutil.copyfileobj(db_source, db_target)
+          PY
+
+      - name: Backfill 1950-1961 race start times
+        run: |
+          before=$(python -c 'import sqlite3; c=sqlite3.connect("sessionresults.db"); print(c.execute("SELECT COUNT(*) FROM Sessions s JOIN GrandsPrix gp ON gp.ID = s.GrandPrixID WHERE gp.Season BETWEEN 1950 AND 1961 AND s.SessionName = '\''Race'\'' AND s.StartTimeTimestampUTC IS NOT NULL").fetchone()[0]); c.close()')
+          python updaters/update_chicanef1_start_times.py --seasons 1950-1961
+          after=$(python -c 'import sqlite3; c=sqlite3.connect("sessionresults.db"); print(c.execute("SELECT COUNT(*) FROM Sessions s JOIN GrandsPrix gp ON gp.ID = s.GrandPrixID WHERE gp.Season BETWEEN 1950 AND 1961 AND s.SessionName = '\''Race'\'' AND s.StartTimeTimestampUTC IS NOT NULL").fetchone()[0]); c.close()')
+          echo "Race start times before: $before; after: $after"
+          if (( after <= before )); then
+            echo "::error::Backfill did not add any race start times; refusing to publish."
+            exit 1
+          fi
+          python -c 'import sqlite3; c=sqlite3.connect("sessionresults.db"); result=c.execute("PRAGMA quick_check").fetchone()[0]; c.close(); assert result == "ok", result'
+
+      - name: Package database
+        run: |
+          python - <<'PY'
+          import zipfile
+
+          with zipfile.ZipFile("sessionresults.zip", "w", compression=zipfile.ZIP_DEFLATED) as archive:
+              archive.write("sessionresults.db", arcname="sessionresults.db")
+          PY
+
+      - name: Publish new database release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Race start times backfill (1950-1961)"
+          if gh release list --repo "$GITHUB_REPOSITORY" --json name --limit 100 |
+            jq -e --arg title "$title" 'any(.[]; .name == $title)' >/dev/null; then
+            echo "A release for this backfill already exists; skipping duplicate publication."
+            exit 0
+          fi
+
+          latest_tag=$(gh release view latest --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          version="${latest_tag#v}"
+          version="${version%%+*}"
+          IFS='.' read -r major minor patch <<< "$version"
+          if [[ ! "$major" =~ ^[0-9]+$ || ! "$minor" =~ ^[0-9]+$ || ! "$patch" =~ ^[0-9]+$ ]]; then
+            echo "::error::Cannot derive a patch version from latest release tag: $latest_tag"
+            exit 1
+          fi
+          new_tag="v${major}.${minor}.$((patch + 1))+$(date -u +%Y%m%d)"
+          gh release create "$new_tag" sessionresults.zip \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "$title" \
+            --notes "Backfilled historical race start times for 1950-1961 using chicanef1.com."
