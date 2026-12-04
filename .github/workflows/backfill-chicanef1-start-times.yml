@@ -10,7 +10,7 @@ jobs:
   backfill-and-release:
     if: github.ref == 'refs/heads/backfill/chicanef1-start-times'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,7 +47,7 @@ jobs:
       - name: Backfill 1950-1961 race start times
         run: |
           before=$(python -c 'import sqlite3; c=sqlite3.connect("sessionresults.db"); print(c.execute("SELECT COUNT(*) FROM Sessions s JOIN GrandsPrix gp ON gp.ID = s.GrandPrixID WHERE gp.Season BETWEEN 1950 AND 1961 AND s.SessionName = '\''Race'\'' AND s.StartTimeTimestampUTC IS NOT NULL AND s.IfPreciseStartTime = 1").fetchone()[0]); c.close()')
-          python updaters/update_chicanef1_start_times.py --seasons 1950-1961
+          python updaters/update_chicanef1_start_times.py --seasons 1950-1961 --timeout 30
           after=$(python -c 'import sqlite3; c=sqlite3.connect("sessionresults.db"); print(c.execute("SELECT COUNT(*) FROM Sessions s JOIN GrandsPrix gp ON gp.ID = s.GrandPrixID WHERE gp.Season BETWEEN 1950 AND 1961 AND s.SessionName = '\''Race'\'' AND s.StartTimeTimestampUTC IS NOT NULL AND s.IfPreciseStartTime = 1").fetchone()[0]); c.close()')
           echo "Precise race start times before: $before; after: $after"
           if (( after <= before )); then

@@ -73,9 +73,24 @@ def update_start_times(db_path, seasons, races=None, dry_run=False, timeout=DEFA
         conn.close()
         return
 
+    years = sorted({row[2] for row in gp_rows})
+    placeholders = ",".join("?" for _ in years)
+    cur.execute(
+        f"""SELECT Season, RoundNumber FROM GrandsPrix
+            WHERE Season IN ({placeholders}) AND GrandPrixName LIKE ?""",
+        (*years, "%Indianapolis 500"),
+    )
+    indianapolis_rounds = {}
+    for year, round_num in cur.fetchall():
+        indianapolis_rounds.setdefault(year, []).append(round_num)
+
     season_urls = {}
     with _make_session() as http_session:
         for gp_id, gp_name, year, round_num, race_date_str, lat, lng in gp_rows:
+            if gp_name.endswith("Indianapolis 500"):
+                print(f"[skip] {gp_name}: not listed in the ChicaneF1 Formula 1 calendar")
+                continue
+
             cur.execute(
                 "SELECT ID, SessionNumber, StartTimeTimestampUTC, SessionTimezone, IfPreciseStartTime "
                 "FROM Sessions "
@@ -91,9 +106,15 @@ def update_start_times(db_path, seasons, races=None, dry_run=False, timeout=DEFA
                 season_urls[year] = fetch_season_race_urls(
                     year, session=http_session, timeout=timeout, delay=delay
                 )
-            race_url = season_urls[year].get(round_num)
+            source_round = round_num - sum(
+                indy_round < round_num for indy_round in indianapolis_rounds.get(year, ())
+            )
+            race_url = season_urls[year].get(source_round)
             if not race_url:
-                print(f"[miss] {gp_name}: no chicanef1 URL for {year} round {round_num}")
+                print(
+                    f"[miss] {gp_name}: no ChicaneF1 URL for {year} source round "
+                    f"{source_round} (database round {round_num})"
+                )
                 continue
 
             start_hhmm = scrape_race_start_time(

@@ -17,11 +17,11 @@ class _FakeSession:
 
 class _FakeTimezoneFinder:
     def timezone_at(self, lat, lng):
-        return "Europe/London"
+        return "Europe/Zurich"
 
 
 class ChicaneF1StartTimeTests(unittest.TestCase):
-    def test_backfill_uses_documented_grand_prix_schema_and_datetime_date(self):
+    def test_backfill_maps_rounds_after_indianapolis_and_replaces_imprecise_time(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             db_path = Path(temp_dir) / "sessionresults.db"
             conn = sqlite3.connect(db_path)
@@ -61,18 +61,22 @@ class ChicaneF1StartTimeTests(unittest.TestCase):
                 );
                 INSERT INTO Circuits VALUES (1, 51.5, -0.1);
                 INSERT INTO GrandsPrix VALUES (
-                    1, 1950, '1950 British Grand Prix', 1,
-                    'Saturday, 13 May 1950', '1950-05-13', 1
+                    1, 1950, '1950 Swiss Grand Prix', 4,
+                    'Sunday, 4 June 1950', '1950-06-04', 1
+                );
+                INSERT INTO GrandsPrix VALUES (
+                    2, 1950, '1950 Indianapolis 500', 3,
+                    'Tuesday, 30 May 1950', '1950-05-30', 1
                 );
                 INSERT INTO Sessions (
                     ID, GrandPrix, SessionName, SessionNumber, WasSessionCancelled,
                     StartTimeTimestampUTC, StartTimeTimestamp, IfPreciseStartTime,
                     StartTimeinDatetimeUTC, StartTimeinDatetime, SessionTimezone, GrandPrixID
                 ) VALUES (
-                    1, '1950 British Grand Prix', 'Race', 1, 0,
-                    -619747200, -619747200, 0,
-                    '1950-05-13T00:00:00+00:00', '1950-05-13T00:00:00+00:00',
-                    'Europe/London', 1
+                    1, '1950 Swiss Grand Prix', 'Race', 1, 0,
+                    -618278400, -618278400, 0,
+                    '1950-06-04T00:00:00+00:00', '1950-06-04T00:00:00+00:00',
+                    'Europe/Zurich', 1
                 );
                 """
             )
@@ -82,7 +86,7 @@ class ChicaneF1StartTimeTests(unittest.TestCase):
             with (
                 patch.object(updater, "TimezoneFinder", _FakeTimezoneFinder),
                 patch.object(updater, "_make_session", return_value=_FakeSession()),
-                patch.object(updater, "fetch_season_race_urls", return_value={1: "race-url"}),
+                patch.object(updater, "fetch_season_race_urls", return_value={3: "race-url"}),
                 patch.object(updater, "scrape_race_start_time", return_value="14:00"),
             ):
                 updater.update_start_times(db_path, seasons=[1950], delay=0)
@@ -97,9 +101,9 @@ class ChicaneF1StartTimeTests(unittest.TestCase):
             self.assertEqual(
                 row,
                 (
-                    "1950-05-13T13:00:00+00:00",
-                    "1950-05-13T14:00:00+01:00",
-                    "Europe/London",
+                    "1950-06-04T13:00:00+00:00",
+                    "1950-06-04T14:00:00+01:00",
+                    "Europe/Zurich",
                 ),
             )
 
