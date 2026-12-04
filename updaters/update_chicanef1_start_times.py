@@ -27,7 +27,8 @@ from scrapers.scrape_chicanef1_start_times import (
     DEFAULT_DELAY,
     DEFAULT_TIMEOUT,
     _make_session,
-    fetch_season_race_urls,
+    fetch_season_race_urls_by_name,
+    normalize_grand_prix_name,
     scrape_race_start_time,
 )
 
@@ -47,17 +48,19 @@ def update_start_times(db_path, seasons, races=None, dry_run=False, timeout=DEFA
     if races:
         placeholders = ",".join("?" for _ in races)
         cur.execute(
-            f"""SELECT gp.ID, gp.Name, gp.Season, gp.RoundNumber, gp.Date, c.Latitude, c.Longitude
+            f"""SELECT gp.ID, gp.GrandPrixName, gp.Season, gp.RoundNumber, gp.DateInDateTime,
+                       c.Latitude, c.Longitude
                 FROM GrandsPrix gp
                 LEFT JOIN Circuits c ON c.ID = gp.CircuitID
-                WHERE gp.Name IN ({placeholders})
+                WHERE gp.GrandPrixName IN ({placeholders})
                 ORDER BY gp.Season, gp.RoundNumber""",
             races,
         )
     else:
         placeholders = ",".join("?" for _ in seasons)
         cur.execute(
-            f"""SELECT gp.ID, gp.Name, gp.Season, gp.RoundNumber, gp.Date, c.Latitude, c.Longitude
+            f"""SELECT gp.ID, gp.GrandPrixName, gp.Season, gp.RoundNumber, gp.DateInDateTime,
+                       c.Latitude, c.Longitude
                 FROM GrandsPrix gp
                 LEFT JOIN Circuits c ON c.ID = gp.CircuitID
                 WHERE gp.Season IN ({placeholders})
@@ -74,23 +77,32 @@ def update_start_times(db_path, seasons, races=None, dry_run=False, timeout=DEFA
     season_urls = {}
     with _make_session() as http_session:
         for gp_id, gp_name, year, round_num, race_date_str, lat, lng in gp_rows:
+            if gp_name.endswith("Indianapolis 500"):
+                print(f"[skip] {gp_name}: not listed in the ChicaneF1 Formula 1 calendar")
+                continue
+
             cur.execute(
-                "SELECT ID, SessionNumber, StartTimeTimestampUTC, SessionTimezone FROM Sessions "
+                "SELECT ID, SessionNumber, StartTimeTimestampUTC, SessionTimezone, IfPreciseStartTime "
+                "FROM Sessions "
                 "WHERE GrandPrixID = ? AND SessionName = 'Race' ORDER BY ID LIMIT 1",
                 (gp_id,),
             )
             existing = cur.fetchone()
-            if existing and existing[2] is not None:
+            if existing and existing[2] is not None and existing[4] == 1:
                 print(f"[skip] {gp_name}: already has start time")
                 continue
 
             if year not in season_urls:
-                season_urls[year] = fetch_season_race_urls(
+                season_urls[year] = fetch_season_race_urls_by_name(
                     year, session=http_session, timeout=timeout, delay=delay
                 )
-            race_url = season_urls[year].get(round_num)
+            source_name = normalize_grand_prix_name(gp_name)
+            race_url = season_urls[year].get(source_name)
             if not race_url:
-                print(f"[miss] {gp_name}: no chicanef1 URL for {year} round {round_num}")
+                print(
+                    f"[miss] {gp_name}: no ChicaneF1 URL matching event name "
+                    f"'{source_name}' in {year}"
+                )
                 continue
 
             start_hhmm = scrape_race_start_time(
@@ -123,12 +135,12 @@ def update_start_times(db_path, seasons, races=None, dry_run=False, timeout=DEFA
                 session_id = existing[0]
                 cur.execute(
                     """UPDATE Sessions
-                       SET StartTimeTimestampUTC = COALESCE(StartTimeTimestampUTC, ?),
-                           StartTimeTimestamp = COALESCE(StartTimeTimestamp, ?),
-                           IfPreciseStartTime = COALESCE(IfPreciseStartTime, 1),
-                           StartTimeinDatetimeUTC = COALESCE(StartTimeinDatetimeUTC, ?),
-                           StartTimeinDatetime = COALESCE(StartTimeinDatetime, ?),
-                           SessionTimezone = COALESCE(SessionTimezone, ?)
+                       SET StartTimeTimestampUTC = ?,
+                           StartTimeTimestamp = ?,
+                           IfPreciseStartTime = 1,
+                           StartTimeinDatetimeUTC = ?,
+                           StartTimeinDatetime = ?,
+                           SessionTimezone = ?
                        WHERE ID = ?""",
                     (utc_ts, local_ts, utc_iso, local_iso, tz_name, session_id),
                 )
