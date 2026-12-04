@@ -19,13 +19,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  backfill-and-release:
+  backfill_1961_1982:
     if: >-
       github.ref == 'refs/heads/backfill/madrid-schedules-qualifying' &&
       ((github.event_name == 'push' && contains(github.event.head_commit.message, '[run-madrid-backfill]')) ||
       (github.event_name == 'workflow_dispatch' && inputs.confirm_backfill == 'RUN'))
     runs-on: ubuntu-latest
     timeout-minutes: 360
+    outputs:
+      completed: ${{ steps.metrics.outputs.completed }}
+      errors: ${{ steps.metrics.outputs.errors }}
     steps:
       - name: Check out backfill branch
         uses: actions/checkout@v4
@@ -66,6 +69,13 @@ jobs:
           source = sqlite3.connect("sessionresults.db")
           if source.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
               raise RuntimeError("Downloaded database failed SQLite integrity_check")
+          madrid = source.execute(
+              """SELECT c.CircuitName FROM GrandsPrix g
+                 JOIN Circuits c ON c.ID = g.CircuitID
+                 WHERE g.Season = 2026 AND g.GrandPrixName = '2026 Spanish Grand Prix'"""
+          ).fetchone()
+          if not madrid or "madring" not in madrid[0].lower():
+              raise RuntimeError("Downloaded DB does not contain the 2026 Madrid Grand Prix")
           backup = sqlite3.connect("sessionresults.backup.db")
           source.backup(backup)
           if backup.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
@@ -83,52 +93,315 @@ jobs:
           compression-level: 0
           retention-days: 90
 
-      - name: Backfill 1961 through 2026
+      - name: Backfill 1961 through 1982
         id: backfill
         continue-on-error: true
         timeout-minutes: 330
         run: |
           set -o pipefail
           python updaters/update_schedules_and_old_qualifying_results.py \
-            --seasons 1961-2026 \
+            --seasons 1961-1982 \
             --db sessionresults.db \
             --continue-on-error \
-            --failure-report backfill-failures.txt \
-            --summary-file backfill-summary.json 2>&1 | tee backfill.log
+            --failure-report backfill-failures-1961-1982.txt \
+            --summary-file backfill-summary-1961-1982.json 2>&1 | tee backfill-1961-1982.log
 
-      - name: Preserve backfill checkpoint and report
+      - name: Preserve database checkpoint
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: madrid-backfill-checkpoint
+          name: sessionresults-after-1961-1982
           path: |
             sessionresults.db
-            backfill.log
-            backfill-failures.txt
-            backfill-summary.json
+            sessionresults.db-journal
+            backfill-*.log
+            backfill-failures-*.txt
+            backfill-summary-*.json
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 90
 
-      - name: Verify completed backfill and database
+      - name: Verify checkpoint and record metrics
+        id: metrics
         run: |
           python - <<'PY'
           import json
+          import os
           import sqlite3
+          from pathlib import Path
 
-          with open("backfill-summary.json", encoding="utf-8") as report:
-              summary = json.load(report)
-          if summary["completed"] < 1:
-              raise RuntimeError("No Grand Prix backfill completed; refusing to publish a release")
-          print(
-              f"Completed {summary['completed']} of {summary['selected']} Grands Prix "
-              f"with {summary['errors']} errors."
-          )
+          if not Path("sessionresults.db").exists():
+              raise RuntimeError("Backfill database is missing")
           database = sqlite3.connect("sessionresults.db")
           result = database.execute("PRAGMA integrity_check").fetchone()[0]
           database.close()
           if result != "ok":
-              raise RuntimeError(f"Updated database failed SQLite integrity_check: {result}")
+              raise RuntimeError(f"Checkpoint failed SQLite integrity_check: {result}")
+          if Path("backfill-summary-1961-1982.json").exists():
+              summary = json.loads(Path("backfill-summary-1961-1982.json").read_text(encoding="utf-8"))
+          else:
+              summary = {"completed": 0, "errors": 1}
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"completed={summary['completed']}\n")
+              output.write(f"errors={summary['errors']}\n")
+          PY
+
+  backfill_1983_2005:
+    needs: backfill_1961_1982
+    if: >-
+      github.ref == 'refs/heads/backfill/madrid-schedules-qualifying' &&
+      ((github.event_name == 'push' && contains(github.event.head_commit.message, '[run-madrid-backfill]')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.confirm_backfill == 'RUN'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    outputs:
+      completed: ${{ steps.metrics.outputs.completed }}
+      errors: ${{ steps.metrics.outputs.errors }}
+    steps:
+      - name: Check out backfill branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install scraper dependency
+        run: python -m pip install seleniumbase
+
+      - name: Set up Chrome
+        uses: browser-actions/setup-chrome@v1
+
+      - name: Download previous database checkpoint
+        uses: actions/download-artifact@v4
+        with:
+          name: sessionresults-after-1961-1982
+          path: .
+
+      - name: Backfill 1983 through 2005
+        id: backfill
+        continue-on-error: true
+        timeout-minutes: 330
+        run: |
+          set -o pipefail
+          python updaters/update_schedules_and_old_qualifying_results.py \
+            --seasons 1983-2005 \
+            --db sessionresults.db \
+            --continue-on-error \
+            --failure-report backfill-failures-1983-2005.txt \
+            --summary-file backfill-summary-1983-2005.json 2>&1 | tee backfill-1983-2005.log
+
+      - name: Preserve database checkpoint
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sessionresults-after-1983-2005
+          path: |
+            sessionresults.db
+            sessionresults.db-journal
+            backfill-*.log
+            backfill-failures-*.txt
+            backfill-summary-*.json
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 90
+
+      - name: Verify checkpoint and record metrics
+        id: metrics
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import sqlite3
+          from pathlib import Path
+
+          if not Path("sessionresults.db").exists():
+              raise RuntimeError("Backfill database is missing")
+          database = sqlite3.connect("sessionresults.db")
+          result = database.execute("PRAGMA integrity_check").fetchone()[0]
+          database.close()
+          if result != "ok":
+              raise RuntimeError(f"Checkpoint failed SQLite integrity_check: {result}")
+          if Path("backfill-summary-1983-2005.json").exists():
+              summary = json.loads(Path("backfill-summary-1983-2005.json").read_text(encoding="utf-8"))
+          else:
+              summary = {"completed": 0, "errors": 1}
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"completed={summary['completed']}\n")
+              output.write(f"errors={summary['errors']}\n")
+          PY
+
+  backfill_2006_2015:
+    needs: backfill_1983_2005
+    if: >-
+      github.ref == 'refs/heads/backfill/madrid-schedules-qualifying' &&
+      ((github.event_name == 'push' && contains(github.event.head_commit.message, '[run-madrid-backfill]')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.confirm_backfill == 'RUN'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    outputs:
+      completed: ${{ steps.metrics.outputs.completed }}
+      errors: ${{ steps.metrics.outputs.errors }}
+    steps:
+      - name: Check out backfill branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install scraper dependency
+        run: python -m pip install seleniumbase
+
+      - name: Set up Chrome
+        uses: browser-actions/setup-chrome@v1
+
+      - name: Download previous database checkpoint
+        uses: actions/download-artifact@v4
+        with:
+          name: sessionresults-after-1983-2005
+          path: .
+
+      - name: Backfill 2006 through 2015
+        id: backfill
+        continue-on-error: true
+        timeout-minutes: 330
+        run: |
+          set -o pipefail
+          python updaters/update_schedules_and_old_qualifying_results.py \
+            --seasons 2006-2015 \
+            --db sessionresults.db \
+            --continue-on-error \
+            --failure-report backfill-failures-2006-2015.txt \
+            --summary-file backfill-summary-2006-2015.json 2>&1 | tee backfill-2006-2015.log
+
+      - name: Preserve database checkpoint
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sessionresults-after-2006-2015
+          path: |
+            sessionresults.db
+            sessionresults.db-journal
+            backfill-*.log
+            backfill-failures-*.txt
+            backfill-summary-*.json
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 90
+
+      - name: Verify checkpoint and record metrics
+        id: metrics
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import sqlite3
+          from pathlib import Path
+
+          if not Path("sessionresults.db").exists():
+              raise RuntimeError("Backfill database is missing")
+          database = sqlite3.connect("sessionresults.db")
+          result = database.execute("PRAGMA integrity_check").fetchone()[0]
+          database.close()
+          if result != "ok":
+              raise RuntimeError(f"Checkpoint failed SQLite integrity_check: {result}")
+          if Path("backfill-summary-2006-2015.json").exists():
+              summary = json.loads(Path("backfill-summary-2006-2015.json").read_text(encoding="utf-8"))
+          else:
+              summary = {"completed": 0, "errors": 1}
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"completed={summary['completed']}\n")
+              output.write(f"errors={summary['errors']}\n")
+          PY
+
+  backfill_2016_2026:
+    needs:
+      - backfill_1961_1982
+      - backfill_1983_2005
+      - backfill_2006_2015
+    if: >-
+      github.ref == 'refs/heads/backfill/madrid-schedules-qualifying' &&
+      ((github.event_name == 'push' && contains(github.event.head_commit.message, '[run-madrid-backfill]')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.confirm_backfill == 'RUN'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    outputs:
+      completed: ${{ steps.metrics.outputs.completed }}
+      errors: ${{ steps.metrics.outputs.errors }}
+    steps:
+      - name: Check out backfill branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install scraper dependency
+        run: python -m pip install seleniumbase
+
+      - name: Set up Chrome
+        uses: browser-actions/setup-chrome@v1
+
+      - name: Download previous database checkpoint
+        uses: actions/download-artifact@v4
+        with:
+          name: sessionresults-after-2006-2015
+          path: .
+
+      - name: Backfill 2016 through 2026
+        id: backfill
+        continue-on-error: true
+        timeout-minutes: 330
+        run: |
+          set -o pipefail
+          python updaters/update_schedules_and_old_qualifying_results.py \
+            --seasons 2016-2026 \
+            --db sessionresults.db \
+            --continue-on-error \
+            --failure-report backfill-failures-2016-2026.txt \
+            --summary-file backfill-summary-2016-2026.json 2>&1 | tee backfill-2016-2026.log
+
+      - name: Preserve database checkpoint
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sessionresults-after-2016-2026
+          path: |
+            sessionresults.db
+            sessionresults.db-journal
+            backfill-*.log
+            backfill-failures-*.txt
+            backfill-summary-*.json
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 90
+
+      - name: Verify checkpoint and record metrics
+        id: metrics
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import sqlite3
+          from pathlib import Path
+
+          if not Path("sessionresults.db").exists():
+              raise RuntimeError("Backfill database is missing")
+          database = sqlite3.connect("sessionresults.db")
+          result = database.execute("PRAGMA integrity_check").fetchone()[0]
+          database.close()
+          if result != "ok":
+              raise RuntimeError(f"Checkpoint failed SQLite integrity_check: {result}")
+          if Path("backfill-summary-2016-2026.json").exists():
+              summary = json.loads(Path("backfill-summary-2016-2026.json").read_text(encoding="utf-8"))
+          else:
+              summary = {"completed": 0, "errors": 1}
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"completed={summary['completed']}\n")
+              output.write(f"errors={summary['errors']}\n")
           PY
 
       - name: Package database zip
@@ -143,11 +416,27 @@ jobs:
       - name: Publish v2.10.4 release
         env:
           GH_TOKEN: ${{ github.token }}
+          COMPLETED_1961_1982: ${{ needs.backfill_1961_1982.outputs.completed }}
+          COMPLETED_1983_2005: ${{ needs.backfill_1983_2005.outputs.completed }}
+          COMPLETED_2006_2015: ${{ needs.backfill_2006_2015.outputs.completed }}
+          ERRORS_1961_1982: ${{ needs.backfill_1961_1982.outputs.errors }}
+          ERRORS_1983_2005: ${{ needs.backfill_1983_2005.outputs.errors }}
+          ERRORS_2006_2015: ${{ needs.backfill_2006_2015.outputs.errors }}
         run: |
+          completed=$((COMPLETED_1961_1982 + COMPLETED_1983_2005 + COMPLETED_2006_2015 + ${{ steps.metrics.outputs.completed }}))
+          errors=$((ERRORS_1961_1982 + ERRORS_1983_2005 + ERRORS_2006_2015 + ${{ steps.metrics.outputs.errors }}))
+          if [ "$completed" -lt 1 ]; then
+            echo "No Grand Prix backfill completed; refusing to publish a release."
+            exit 1
+          fi
           version="v2.10.4+$(date -u +%Y%m%d)"
-          if [ -s backfill-failures.txt ]; then
-            errors="$(wc -l < backfill-failures.txt | tr -d ' ')"
-            notes="The 1961-2026 schedule and qualifying backfill completed with ${errors} reported errors. Successfully completed Grand Prix updates are committed individually. See the workflow run artifacts for the failure report and pre-backfill database backup."
+          releases="$(gh release list --repo mclarenmp4-22/f1resultsdatabase --limit 1000 --json tagName --jq '.[].tagName')"
+          if printf '%s\n' "$releases" | grep -Eq '^v2\.10\.4\+[0-9]{8}$'; then
+            echo "A v2.10.4 dated release already exists; refusing to publish a duplicate."
+            exit 1
+          fi
+          if [ "$errors" -gt 0 ]; then
+            notes="The 1961-2026 schedule and qualifying backfill completed with ${errors} reported errors. Successfully completed updates are committed individually. See workflow artifacts for phase reports, database checkpoints, and the pre-backfill database backup."
           else
             notes="Completed the 1961-2026 schedule and qualifying backfill, including the 2026 Spanish Grand Prix at Madrid."
           fi
