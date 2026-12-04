@@ -1099,7 +1099,7 @@ Only rows with `StatsF1Data IS NULL` are scraped. Ollama is required only for `l
     - **Sector2Time**: Time spent in Sector 2. _REAL_
     - **Sector3Time**: Time spent in Sector 3. _REAL_
     - **TyreAge**: Number of laps the current set of tyres has done, in all sessions, not just the current session. _INTEGER_
-    - **TrackStatus**: Condition of the track (Green, Yellow, SC, VSC, etc.).  Safety Car info is available from the first ever deployment of the safety car (1973 Canadian Grand Prix), however from 2015 to 2017, if there is a safety car or virtual safety car, the track status will contain both "Safety Car" and "Virtual Safety Car" as there is no differentiation in our source data for this period. _TEXT_
+    - **TrackStatus**: Condition of the track (Green, Yellow, SC, VSC, etc.). StatsF1 lap-by-lap annotations covers the 1973 Canadian Grand Prix onwards and distinguish VSC from SC from 2015 onward. Other track-status flags from 2018 onward are also available from TracingInsights. _TEXT_
     - **QualifyingSegment**: For qualifying laps, which segment (Q1, Q2, Q3, SQ1, SQ2, SQ3) it belongs to. _TEXT_
     - **SessionLapStartTime**: The session time in which the lap was started, for example, if the lap was started 30 minutes into the session, it would be 30:00.000 _TEXT_
     - **SessionLapStartTimeInSeconds**: Session lap start time in seconds. _REAL_

@@ -48,6 +48,7 @@ Please check the [issues section](https://github.com/mclarenmp4-22/f1resultsdata
 6. Try to get live timing data like sector times from seasons in the 2000s and 2010s as well. (https://github.com/TUMFTM/f1-timing-database, https://f1.tfeed.net/) If possible, get live timing data from the 1990s too.
 7. Parse the schedule of past and present seasons and add them to the database. (If possible, check versions of the schedule as well.)
 *This goal has partly been fulfilled, with schedule info coming from FastF1, however past versions of the schedule are not available, which we may need to get from a source such as the Wayback Machine.*
+8. Get tyre history from here: https://www.motorsport.com/f1/results/2016/australian-gp-53288/?st=TH
 *This goal has been mostly fulfilled: race tyre compounds for 2015-2017 are in LapByLap. motorsport.com has no tyre history before 2015, none for the 2015 Hungarian and Mexican Grands Prix, and no lap counts (so no TyreAge) for the first races of 2015. A few drivers whose stints do not fit their pit stops are still empty.*
 9. We want to add historical weather data to the database. Grands Prix depend a lot on the weather, and FastF1 also unfortunately does not have the exact precipitation, it just has a boolean on whether it rains or not. We will want granular weather data accurate to a very small precision and regularly updated wherever available. For older races, we might have to settle for lower accuracy and/or less regular updates.
 However, for newer races, we want to have the most accurate data possible. We might want soil temperature as a substitute for track temperature. We can have air temperature and pressure, humidity, precipitation, and other important weather data.
@@ -55,9 +56,8 @@ However, for newer races, we want to have the most accurate data possible. We mi
 10. Integrate the circuit layout info from StatsF1 with the circuit layout info in https://racingcircuits.info/ . That has important info like the pit lane, and also there are more updates to the circuit layouts like widening of corners. These are not registered as separate layouts in StatsF1, but it is a different layout in racingcircuits.info. At the same time, we cannot completely replace StatsF1's circuit layouts, as some corner names are missing in racingcircuits.info. We need to find a way to reconcile the two. For the circuit layout changes text field, we need to use an LLM to get the changes from the big paragraph of text below each circuit's page. 
 
 ## Long-term goals:
-1. Migrate the lap by lap and sector and tyre info from Pitwall and TracingInsights to Jolpica and FastF1. This requires a huge refactoring of writedb.py. Pitwall can be a fallback if Jolpica is not available or rate-limited.
-2. Do not make the updating of the database contingent on any single source. As we add more sources to the database, we do not want the updating of the database to fail because one source did not update their data. This would require a re-factoring of the database design. The data which is not available should be left blank and added once the data is available.
-3. Make sure this can be updated before the whole race weekend ends, that is after FP1, after FP2, and so on. It should be updatable between sessions. 
+1. Do not make the updating of the database contingent on any single source. As we add more sources to the database, we do not want the updating of the database to fail because one source did not update their data. This would require a re-factoring of the database design. The data which is not available should be left blank and added once the data is available.
+2. Make sure this can be updated before the whole race weekend ends, that is after FP1, after FP2, and so on. It should be updatable between sessions. 
 
 ## Other features we want to implement:
 1. Get the sponsors data and lubricants data from here: https://www.chicanef1.com/.

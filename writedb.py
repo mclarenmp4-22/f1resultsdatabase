@@ -30,6 +30,10 @@ from scrapers.pitwall_lap_times import (
     assign_pitwall_comparison_times,
     map_pitwall_driver_names,
 )
+from scrapers.statsf1_track_status import (
+    merge_track_statuses,
+    parse_statsf1_track_status,
+)
 from scrapers.telemetry_scraper import save_telemetry as download_telemetry
 from scrapers import scrape_race_times, scrape_tyre_history
 
@@ -4563,23 +4567,25 @@ def parse_lap_by_lap(linkhref, entrants, dataid=None, dataidrace=None, year=None
         for row in lap_rows:
             lap_td = row.find("td", class_="numlap")
             lap_number = int(lap_td.text.strip())
-            # Check for safety car
-            safetycar = "sc" in lap_td.get("class", [])
-            if year > 2015 and safetycar:
-                track_status = ["Safety Car"]
-            elif 2015 <= year <= 2017 and safetycar:
-                track_status = ["Safety Car", "Virtual Safety Car"]  # no differentiaton in this period
+            year_int = int(year) if year is not None else None
+            if year_int is not None and 2006 <= year_int <= 2018:
+                track_status = parse_statsf1_track_status(lap_td)
+            else:
+                track_status = []
             position_cells = row.find_all("td")[1:]  # Skip lap number
             for position, cell in enumerate(position_cells, start=1):
                 code = cell.text.strip()
                 if code in resolved_driver_map:
-                    output.append({
+                    lap_data = {
                         "position": position,
                         "driver": resolved_driver_map[code]["driver"],
                         "number": resolved_driver_map[code]["number"],
                         "lap": lap_number,
                         "type": "grandprix" if linkhref.endswith('/tour-par-tour.aspx') else "sprint",
-                    })
+                    }
+                    if track_status:
+                        lap_data["status"] = json.dumps(track_status)
+                    output.append(lap_data)
     else:
         if gp.endswith('Indianapolis 500'):
             print("Lap by lap data not found")
@@ -4689,7 +4695,9 @@ def parse_lap_by_lap(linkhref, entrants, dataid=None, dataidrace=None, year=None
                                     entrant_entry["s2"] = ti_lap["s2"]
                                     entrant_entry["s3"] = ti_lap["s3"]
                                     entrant_entry["life"] = ti_lap["life"]
-                                    entrant_entry["status"] = ti_lap["status"]
+                                    entrant_entry["status"] = merge_track_statuses(
+                                        entrant_entry.get("status"), ti_lap["status"]
+                                    )
                                     entrant_entry["sessionlapstarttime"] = ti_lap["sessionlapstarttime"]
                                     entrant_entry["sessionlapstarttimeinseconds"] = ti_lap["sessionlapstarttimeinseconds"]
                                     entrant_entry["sessionlapstarttimeindatetimeutc"] = ti_lap["sessionlapstarttimeindatetimeutc"]
@@ -4736,7 +4744,9 @@ def parse_lap_by_lap(linkhref, entrants, dataid=None, dataidrace=None, year=None
                                     entrant_entry["s2"] = ti_lap.get("s2")
                                     entrant_entry["s3"] = ti_lap.get("s3")
                                     entrant_entry["life"] = ti_lap.get("life")
-                                    entrant_entry["status"] = json.dumps(ti_lap.get("status"))
+                                    entrant_entry["status"] = merge_track_statuses(
+                                        entrant_entry.get("status"), ti_lap.get("status")
+                                    )
                                     entrant_entry["time"] = ti_lap["time"]
                                     entrant_entry["time_in_seconds"] = ti_lap.get("timeinseconds")
                                     entrant_entry["sessionlapstartttime"] =  ti_lap["sessionlapstarttime"]
