@@ -1,4 +1,5 @@
 sessionresults.db
+sessionresults.db.trackstatus-backup-*
 .venv
 compress_db.py
 /__pycache__/
@@ -15,3 +16,4 @@ wikipedia_circuit_directions.json
 tests/
 /telemetry/
 sessionresults.backup.db
+/tests
