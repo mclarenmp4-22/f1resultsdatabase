@@ -16,6 +16,7 @@ with the SQ1/SQ2/SQ3 segments of sprint qualifying.
 
 import argparse
 import datetime
+import json
 import sqlite3
 import sys
 import unicodedata
@@ -229,11 +230,23 @@ def main():
     selection.add_argument("--season", type=int, metavar="YEAR", help="refresh every Grand Prix in one season")
     selection.add_argument("--seasons", metavar="FIRST-LAST", help="refresh every Grand Prix in an inclusive season range")
     parser.add_argument("--dry-run", action="store_true", help="scrape and show changes, then roll back")
+    parser.add_argument("--db", type=Path, default=DB_PATH, help="path to the database file")
+    parser.add_argument(
+        "--continue-on-error",
+        action="store_true",
+        help="roll back a failed Grand Prix, keep prior commits, and continue with the next one",
+    )
+    parser.add_argument(
+        "--failure-report",
+        type=Path,
+        help="write one line per failed Grand Prix to this file",
+    )
+    parser.add_argument("--summary-file", type=Path, help="write JSON counts for the completed backfill")
     args = parser.parse_args()
-    if not DB_PATH.exists():
-        raise FileNotFoundError(f"{DB_PATH} does not exist.")
+    if not args.db.exists():
+        raise FileNotFoundError(f"{args.db} does not exist.")
 
-    conn = sqlite3.connect(str(DB_PATH))
+    conn = sqlite3.connect(str(args.db))
     cur = conn.cursor()
     seasons = None
     if args.season is not None:
@@ -257,55 +270,118 @@ def main():
     print(f"Preparing to refresh {len(gps)} Grand Prix weekends.")
     scraper = None
     previous_gp = None
+    failures = []
+    completed = 0
     try:
+        if args.dry_run:
+            cur.execute("BEGIN")
         for gp in gps:
-            consecutive = (
-                scraper is not None
-                and previous_gp["season"] == gp["season"]
-                and previous_gp["round"] + 1 == gp["round"]
-            )
-            if consecutive:
-                race_url = scraper.go_to_next_race()
-                if race_url is None:
-                    raise RuntimeError(f"formula1db.com has no race after {previous_gp['season']} round {previous_gp['round']}.")
-            else:
-                if scraper is not None:
-                    scraper.close_session()
-                scraper = ScQScraper()
-                scraper.launch(gp["season"], gp["round"])
+            try:
+                if args.dry_run:
+                    cur.execute("SAVEPOINT grand_prix")
+                else:
+                    cur.execute("BEGIN")
+                consecutive = (
+                    scraper is not None
+                    and previous_gp["season"] == gp["season"]
+                    and previous_gp["round"] + 1 == gp["round"]
+                )
+                if consecutive:
+                    race_url = scraper.go_to_next_race()
+                    if race_url is None:
+                        raise RuntimeError(
+                            f"formula1db.com has no race after {previous_gp['season']} "
+                            f"round {previous_gp['round']}."
+                        )
+                else:
+                    if scraper is not None:
+                        scraper.close_session()
+                        scraper = None
+                    scraper = ScQScraper()
+                    scraper.launch(gp["season"], gp["round"])
 
-            if f"/races/{gp['season']}-" not in scraper.race_page:
-                raise RuntimeError(f"Expected a {gp['season']} race page for round {gp['round']}, got {scraper.race_page}")
-            schedule = scraper.scrape_schedule()
-            print(f"Refreshing {len(schedule)} scheduled sessions for {gp['name']}.")
-            save_schedule(cur, gp, schedule)
-            if FIRST_OLD_QUALIFYING_SEASON <= gp["season"] <= LAST_OLD_QUALIFYING_SEASON:
-                qualifying = scraper.scrape_qualifying(schedule=schedule)
-                changed = apply_qualifying(cur, gp, qualifying)
-                print(f"Refreshed historical qualifying values in {changed} entrant rows.")
-            elif gp["season"] >= FIRST_KNOCKOUT_SEASON:
-                qualifying = scraper.scrape_qualifying(schedule=schedule, overall=False)
-                changed = apply_qualifying(cur, gp, qualifying)
-                print(f"Refreshed Q1/Q2/Q3 values in {changed} entrant rows.")
-                sprint_qualifying = scraper.scrape_sprint_qualifying(schedule=schedule)
-                changed = apply_qualifying(cur, gp, sprint_qualifying, prefix="sprint_qualifying")
-                print(f"Refreshed SQ1/SQ2/SQ3 values in {changed} entrant rows.")
-            else:
-                print(f"{gp['season']} is outside the {FIRST_OLD_QUALIFYING_SEASON}-{LAST_OLD_QUALIFYING_SEASON} old qualifying range; qualifying was skipped.")
-            previous_gp = gp
+                if f"/races/{gp['season']}-" not in scraper.race_page:
+                    raise RuntimeError(
+                        f"Expected a {gp['season']} race page for round {gp['round']}, "
+                        f"got {scraper.race_page}"
+                    )
+                schedule = scraper.scrape_schedule()
+                print(f"Refreshing {len(schedule)} scheduled sessions for {gp['name']}.")
+                save_schedule(cur, gp, schedule)
+                if FIRST_OLD_QUALIFYING_SEASON <= gp["season"] <= LAST_OLD_QUALIFYING_SEASON:
+                    qualifying = scraper.scrape_qualifying(schedule=schedule)
+                    changed = apply_qualifying(cur, gp, qualifying)
+                    print(f"Refreshed historical qualifying values in {changed} entrant rows.")
+                elif gp["season"] >= FIRST_KNOCKOUT_SEASON:
+                    qualifying = scraper.scrape_qualifying(schedule=schedule, overall=False)
+                    changed = apply_qualifying(cur, gp, qualifying)
+                    print(f"Refreshed Q1/Q2/Q3 values in {changed} entrant rows.")
+                    sprint_qualifying = scraper.scrape_sprint_qualifying(schedule=schedule)
+                    changed = apply_qualifying(cur, gp, sprint_qualifying, prefix="sprint_qualifying")
+                    print(f"Refreshed SQ1/SQ2/SQ3 values in {changed} entrant rows.")
+                else:
+                    print(
+                        f"{gp['season']} is outside the {FIRST_OLD_QUALIFYING_SEASON}-"
+                        f"{LAST_OLD_QUALIFYING_SEASON} old qualifying range; qualifying was skipped."
+                    )
+                if args.dry_run:
+                    cur.execute("RELEASE grand_prix")
+                else:
+                    conn.commit()
+                completed += 1
+                previous_gp = gp
+            except Exception as exc:
+                if args.dry_run:
+                    cur.execute("ROLLBACK TO grand_prix")
+                    cur.execute("RELEASE grand_prix")
+                else:
+                    conn.rollback()
+                message = f"{gp['name']}: {type(exc).__name__}: {exc}"
+                failures.append(message)
+                print(f"FAILED {message}", file=sys.stderr)
+                if scraper is not None:
+                    try:
+                        scraper.close_session()
+                    except Exception as close_exc:
+                        cleanup_message = (
+                            f"Browser cleanup after {gp['name']} also failed: "
+                            f"{type(close_exc).__name__}: {close_exc}"
+                        )
+                        failures.append(cleanup_message)
+                        print(cleanup_message, file=sys.stderr)
+                scraper = None
+                previous_gp = None
+                if not args.continue_on_error:
+                    raise
+        if args.dry_run:
+            conn.rollback()
     finally:
-        if scraper is not None:
-            scraper.close_session()
+        try:
+            if scraper is not None:
+                scraper.close_session()
+        finally:
+            conn.close()
 
     if args.dry_run:
-        conn.rollback()
         print("DRY RUN: database changes rolled back.")
     else:
-        conn.commit()
-        print(f"Committed schedule and qualifying updates for {len(gps)} Grand Prix weekends.")
-    conn.close()
+        print(f"Committed schedule and qualifying updates for {completed} Grand Prix weekends.")
+
+    if args.failure_report:
+        args.failure_report.parent.mkdir(parents=True, exist_ok=True)
+        args.failure_report.write_text("\n".join(failures) + ("\n" if failures else ""), encoding="utf-8")
+    if args.summary_file:
+        args.summary_file.parent.mkdir(parents=True, exist_ok=True)
+        args.summary_file.write_text(
+            json.dumps({"selected": len(gps), "completed": completed, "errors": len(failures)}) + "\n",
+            encoding="utf-8",
+        )
+    if failures:
+        print(f"Backfill finished with {len(failures)} errors; see the failure report and logs.")
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(errors="replace")
-    main()
+    raise SystemExit(main())

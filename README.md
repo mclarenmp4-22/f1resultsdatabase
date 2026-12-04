@@ -174,6 +174,12 @@ python updaters/update_telemetry.py 2026
 ```
 This accepts a season, a full Grand Prix name such as `"2026 Australian Grand Prix"`, or `all` for every season since 2018 (several GB). Anything already downloaded is skipped, so it is safe to re-run or interrupt.
 
+To refresh schedules and qualifying data from formula1db.com for a season range:
+```bash
+python updaters/update_schedules_and_old_qualifying_results.py --seasons 1961-2026 --continue-on-error --failure-report backfill-failures.txt
+```
+The updater commits each completed Grand Prix independently. With `--continue-on-error`, a failed Grand Prix is rolled back, recorded in the failure report, and the next one is attempted. Use `--db PATH` to select a database file; `--dry-run` still rolls back all changes. The one-time Madrid backfill workflow downloads the latest release database, saves a pre-backfill copy, and publishes successful updates as a dated `v2.10.4+YYYYMMDD` release.
+
 ## Update race reports only:
 If you only want to refresh race reports in the `RaceReports` table, you can use:
 ```bash

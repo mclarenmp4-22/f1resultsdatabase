@@ -1,0 +1,157 @@
+name: One-time Madrid schedule and qualifying backfill
+
+on:
+  push:
+    branches:
+      - backfill/madrid-schedules-qualifying
+  workflow_dispatch:
+    inputs:
+      confirm_backfill:
+        description: "Type RUN to backfill 1961-2026 and publish v2.10.4+YYYYMMDD"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: madrid-schedule-qualifying-backfill
+  cancel-in-progress: false
+
+jobs:
+  backfill-and-release:
+    if: >-
+      github.ref == 'refs/heads/backfill/madrid-schedules-qualifying' &&
+      ((github.event_name == 'push' && contains(github.event.head_commit.message, '[run-madrid-backfill]')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.confirm_backfill == 'RUN'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Check out backfill branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install scraper dependency
+        run: python -m pip install seleniumbase
+
+      - name: Set up Chrome
+        uses: browser-actions/setup-chrome@v1
+
+      - name: Prevent duplicate v2.10.4 release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          releases="$(gh release list --repo mclarenmp4-22/f1resultsdatabase --limit 1000 --json tagName --jq '.[].tagName')"
+          if printf '%s\n' "$releases" | grep -Eq '^v2\.10\.4\+[0-9]{8}$'; then
+            echo "A v2.10.4 dated release already exists; refusing to run the one-time backfill again."
+            exit 1
+          fi
+
+      - name: Download latest database release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo mclarenmp4-22/f1resultsdatabase --pattern sessionresults.zip
+          python -c "import zipfile; z=zipfile.ZipFile('sessionresults.zip'); assert 'sessionresults.db' in z.namelist(); z.extract('sessionresults.db', '.')"
+
+      - name: Verify and back up database
+        run: |
+          python - <<'PY'
+          import sqlite3
+
+          source = sqlite3.connect("sessionresults.db")
+          if source.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+              raise RuntimeError("Downloaded database failed SQLite integrity_check")
+          backup = sqlite3.connect("sessionresults.backup.db")
+          source.backup(backup)
+          if backup.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+              raise RuntimeError("Pre-backfill database backup failed SQLite integrity_check")
+          backup.close()
+          source.close()
+          PY
+
+      - name: Preserve pre-backfill database
+        uses: actions/upload-artifact@v4
+        with:
+          name: pre-backfill-sessionresults-database
+          path: sessionresults.backup.db
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90
+
+      - name: Backfill 1961 through 2026
+        id: backfill
+        continue-on-error: true
+        timeout-minutes: 330
+        run: |
+          set -o pipefail
+          python updaters/update_schedules_and_old_qualifying_results.py \
+            --seasons 1961-2026 \
+            --db sessionresults.db \
+            --continue-on-error \
+            --failure-report backfill-failures.txt \
+            --summary-file backfill-summary.json 2>&1 | tee backfill.log
+
+      - name: Preserve backfill checkpoint and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: madrid-backfill-checkpoint
+          path: |
+            sessionresults.db
+            backfill.log
+            backfill-failures.txt
+            backfill-summary.json
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 90
+
+      - name: Verify completed backfill and database
+        run: |
+          python - <<'PY'
+          import json
+          import sqlite3
+
+          with open("backfill-summary.json", encoding="utf-8") as report:
+              summary = json.load(report)
+          if summary["completed"] < 1:
+              raise RuntimeError("No Grand Prix backfill completed; refusing to publish a release")
+          print(
+              f"Completed {summary['completed']} of {summary['selected']} Grands Prix "
+              f"with {summary['errors']} errors."
+          )
+          database = sqlite3.connect("sessionresults.db")
+          result = database.execute("PRAGMA integrity_check").fetchone()[0]
+          database.close()
+          if result != "ok":
+              raise RuntimeError(f"Updated database failed SQLite integrity_check: {result}")
+          PY
+
+      - name: Package database zip
+        run: |
+          python - <<'PY'
+          import zipfile
+
+          with zipfile.ZipFile("sessionresults.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+              archive.write("sessionresults.db", "sessionresults.db")
+          PY
+
+      - name: Publish v2.10.4 release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="v2.10.4+$(date -u +%Y%m%d)"
+          if [ -s backfill-failures.txt ]; then
+            errors="$(wc -l < backfill-failures.txt | tr -d ' ')"
+            notes="The 1961-2026 schedule and qualifying backfill completed with ${errors} reported errors. Successfully completed Grand Prix updates are committed individually. See the workflow run artifacts for the failure report and pre-backfill database backup."
+          else
+            notes="Completed the 1961-2026 schedule and qualifying backfill, including the 2026 Spanish Grand Prix at Madrid."
+          fi
+          gh release create "$version" sessionresults.zip \
+            --title "F1 Results Database $version" \
+            --notes "$notes" \
+            --target "$GITHUB_SHA"
