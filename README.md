@@ -519,7 +519,7 @@ Only rows with `StatsF1Data IS NULL` are scraped. Ollama is required only for `l
    - **needstatsupdate**: Internal flag for statistical calculations. _BOOLEAN_
 
 5. ### Sessions
-   This table contains the schedule for every session (Practice, Qualifying, Sprint, Race) of a Grand Prix. This data is available intermittently from 1961. The sessions, their start/end times and the circuit timezone come from formula1db.com. Many sessions up to the 1970s have no known time, leaving the time columns NULL.
+   This table contains the schedule for every session (Practice, Qualifying, Sprint, Race) of a Grand Prix. Race start times from 1950 to 1961 are scraped from chicanef1.com, while full session schedules, start/end times and circuit timezones from 1961 onwards come from formula1db.com. Many sessions up to the 1970s have no known time, leaving the time columns NULL.
    **Columns:**
    - **ID**: Unique session ID. _INTEGER PRIMARY KEY AUTOINCREMENT_
    - **GrandPrix**: Name of the Grand Prix. _TEXT_
