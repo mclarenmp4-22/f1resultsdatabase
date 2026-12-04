@@ -47,17 +47,19 @@ def update_start_times(db_path, seasons, races=None, dry_run=False, timeout=DEFA
     if races:
         placeholders = ",".join("?" for _ in races)
         cur.execute(
-            f"""SELECT gp.ID, gp.Name, gp.Season, gp.RoundNumber, gp.Date, c.Latitude, c.Longitude
+            f"""SELECT gp.ID, gp.GrandPrixName, gp.Season, gp.RoundNumber, gp.DateInDateTime,
+                       c.Latitude, c.Longitude
                 FROM GrandsPrix gp
                 LEFT JOIN Circuits c ON c.ID = gp.CircuitID
-                WHERE gp.Name IN ({placeholders})
+                WHERE gp.GrandPrixName IN ({placeholders})
                 ORDER BY gp.Season, gp.RoundNumber""",
             races,
         )
     else:
         placeholders = ",".join("?" for _ in seasons)
         cur.execute(
-            f"""SELECT gp.ID, gp.Name, gp.Season, gp.RoundNumber, gp.Date, c.Latitude, c.Longitude
+            f"""SELECT gp.ID, gp.GrandPrixName, gp.Season, gp.RoundNumber, gp.DateInDateTime,
+                       c.Latitude, c.Longitude
                 FROM GrandsPrix gp
                 LEFT JOIN Circuits c ON c.ID = gp.CircuitID
                 WHERE gp.Season IN ({placeholders})
