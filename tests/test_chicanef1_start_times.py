@@ -21,7 +21,13 @@ class _FakeTimezoneFinder:
 
 
 class ChicaneF1StartTimeTests(unittest.TestCase):
-    def test_backfill_maps_rounds_after_indianapolis_and_replaces_imprecise_time(self):
+    def test_normalizes_source_and_database_grand_prix_names(self):
+        self.assertEqual(
+            updater.normalize_grand_prix_name("1950 Swiss Grand Prix"),
+            updater.normalize_grand_prix_name("Swiss GP"),
+        )
+
+    def test_backfill_matches_event_name_and_replaces_imprecise_time(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             db_path = Path(temp_dir) / "sessionresults.db"
             conn = sqlite3.connect(db_path)
@@ -86,7 +92,11 @@ class ChicaneF1StartTimeTests(unittest.TestCase):
             with (
                 patch.object(updater, "TimezoneFinder", _FakeTimezoneFinder),
                 patch.object(updater, "_make_session", return_value=_FakeSession()),
-                patch.object(updater, "fetch_season_race_urls", return_value={3: "race-url"}),
+                patch.object(
+                    updater,
+                    "fetch_season_race_urls_by_name",
+                    return_value={"swiss": "race-url"},
+                ),
                 patch.object(updater, "scrape_race_start_time", return_value="14:00"),
             ):
                 updater.update_start_times(db_path, seasons=[1950], delay=0)
@@ -119,7 +129,7 @@ class ChicaneF1StartTimeTests(unittest.TestCase):
                 patch.object(updater, "_make_session", return_value=_FakeSession()),
                 patch.object(
                     updater,
-                    "fetch_season_race_urls",
+                    "fetch_season_race_urls_by_name",
                     side_effect=AssertionError("precise start time should not be scraped again"),
                 ),
                 patch.object(

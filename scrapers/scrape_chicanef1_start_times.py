@@ -26,6 +26,12 @@ _START_TIME_RE = re.compile(
 )
 
 
+def normalize_grand_prix_name(name):
+    name = re.sub(r"^\d{4}\s+", "", name.strip())
+    name = re.sub(r"\s+(?:grand\s+prix|gp)$", "", name, flags=re.IGNORECASE)
+    return re.sub(r"[^a-z0-9]+", "", name.lower())
+
+
 def _make_session():
     session = requests.Session()
     session.headers.update({"User-Agent": USER_AGENT})
@@ -44,8 +50,7 @@ def _make_session():
     return session
 
 
-def fetch_season_race_urls(year, session=None, timeout=DEFAULT_TIMEOUT, delay=DEFAULT_DELAY):
-    """Return {round_number: url} for World Championship races in `year` from calendar.pl."""
+def _fetch_season_race_links(year, session=None, timeout=DEFAULT_TIMEOUT, delay=DEFAULT_DELAY):
     own_session = session is None
     if own_session:
         session = _make_session()
@@ -56,7 +61,7 @@ def fetch_season_race_urls(year, session=None, timeout=DEFAULT_TIMEOUT, delay=DE
         if delay:
             time.sleep(delay)
 
-        race_urls = {}
+        race_links = []
         for rel_href in _RACETIT_HREF_RE.findall(resp.text):
             full_url = urljoin(BASE_URL, html.unescape(rel_href))
             qs = parse_qs(urlparse(full_url).query)
@@ -66,11 +71,30 @@ def fetch_season_race_urls(year, session=None, timeout=DEFAULT_TIMEOUT, delay=DE
                 round_num = int(qs["r"][0])
             except ValueError:
                 continue
-            race_urls.setdefault(round_num, full_url)
-        return race_urls
+            source_name = qs.get("gp", [""])[0]
+            race_links.append((round_num, source_name, full_url))
+        return race_links
     finally:
         if own_session:
             session.close()
+
+
+def fetch_season_race_urls(year, session=None, timeout=DEFAULT_TIMEOUT, delay=DEFAULT_DELAY):
+    """Return {round_number: url} for races in `year` from calendar.pl."""
+    return {
+        round_num: url
+        for round_num, _, url in _fetch_season_race_links(year, session, timeout, delay)
+    }
+
+
+def fetch_season_race_urls_by_name(year, session=None, timeout=DEFAULT_TIMEOUT, delay=DEFAULT_DELAY):
+    """Return {normalized_grand_prix_name: url} for races in `year`."""
+    race_urls = {}
+    for _, source_name, url in _fetch_season_race_links(year, session, timeout, delay):
+        key = normalize_grand_prix_name(source_name)
+        if key:
+            race_urls.setdefault(key, url)
+    return race_urls
 
 
 def parse_start_time(page_html):
