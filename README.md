@@ -174,6 +174,12 @@ python updaters/update_telemetry.py 2026
 ```
 This accepts a season, a full Grand Prix name such as `"2026 Australian Grand Prix"`, or `all` for every season since 2018 (several GB). Anything already downloaded is skipped, so it is safe to re-run or interrupt.
 
+To refresh schedules and qualifying data from formula1db.com for a season range:
+```bash
+python updaters/update_schedules_and_old_qualifying_results.py --seasons 1961-2026 --continue-on-error --max-consecutive-errors 3 --failure-report backfill-failures.txt
+```
+The updater commits each completed Grand Prix independently. With `--continue-on-error`, a failed Grand Prix is rolled back, recorded in the failure report, and the next one is attempted; `--max-consecutive-errors` stops a run after repeated failures. Race links are selected by their displayed Grand Prix name after the page is loaded, rather than relying on a fixed list-item selector. Use `--db PATH` to select a database file; `--dry-run` still rolls back all changes.
+
 ## Update race reports only:
 If you only want to refresh race reports in the `RaceReports` table, you can use:
 ```bash
@@ -1517,10 +1523,12 @@ This project is governed by our [Code of Conduct](https://github.com/mclarenmp4-
 
 ## ⚖️ Licensing & Legal Terms
 
-This project uses a split-licensing model to ensure that both the scraper application and the compiled historical data remain open, public, and accessible to everyone forever.
+This project uses separate licences for its code, database, and third-party source material. The code is licensed under the **GNU Affero General Public License v3 (AGPLv3)**; the database is licensed under the **Open Database License (ODbL) v1.0**. See [LICENCE.txt](LICENCE.txt) and [DATA-LICENCE.txt](DATA-LICENCE.txt).
 
-* **Scraper Code:** Licensed under the **GNU General Public License v3 (GPLv3)**. Any modified versions of this code must also be made open-source under the same license. See [LICENSE.txt](https://github.com/f1database/f1database/blob/main/LICENSE.txt) for details.
+* **Code:** Licensed under the **GNU Affero General Public License v3 (AGPLv3)**. See [LICENCE.txt](LICENCE.txt) for the full terms.
 * **F1 Database/Datasets:** Licensed under the **Open Database License (ODbL) v1.0**. You are free to share, modify, and use the database. However, any altered or derivative versions of this database must also be released under the ODbL to keep the facts open-source. See [DATA-LICENCE.txt](https://github.com/f1database/f1database/blob/main/DATA-LICENCE.txt) for details.
+* **RaceReports:** The narrative text is sourced from Wikipedia and remains subject to the applicable Wikipedia contributor licence, generally **CC BY-SA 4.0** and the **GNU Free Documentation License (GFDL)**. Reuse requires attribution and compliance with applicable share-alike terms; see [Wikipedia's reuse guide](https://en.wikipedia.org/wiki/Wikipedia:Reusing_Wikipedia_content) and [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The database's ODbL does not replace the licence on this source text.
+* **Historical weather and elevation data:** Data retrieved from Open-Meteo is licensed under **CC BY 4.0**. Attribute Open-Meteo as the source, link to [Open-Meteo](https://open-meteo.com/) and the [CC BY 4.0 licence](https://creativecommons.org/licenses/by/4.0/), and indicate changes where applicable. Open-Meteo may also draw from upstream providers; consult its [licensing information](https://open-meteo.com/en/license).
 * **Telemetry files:** The Parquet files in `telemetry/` are third-party data and keep their own licences; they are not relicensed under the ODbL. Files from TracingInsights are licensed under the **Apache License 2.0**: keep the licence and notice in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) with them if you redistribute them. Files with `Source = 'FastF1'` were downloaded from the Formula 1 live timing service with the F1 TV account of whoever ran the scraper, so check the F1 TV terms of use before sharing them.
 
 ---

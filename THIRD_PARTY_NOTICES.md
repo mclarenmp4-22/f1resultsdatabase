@@ -1,5 +1,26 @@
 # Third-party notices
 
+## Wikipedia (RaceReports)
+
+The narrative text in the `RaceReports` table is sourced from Wikipedia articles.
+Wikipedia article text is generally available under the **Creative Commons
+Attribution-ShareAlike 4.0 International licence (CC BY-SA 4.0)** and the **GNU
+Free Documentation License (GFDL)**; check the relevant article's history and
+licensing information for exceptions. Reusers must provide attribution, link to
+applicable licence terms, and identify changes; adaptations are subject to the
+share-alike requirements. The database's ODbL licence does not replace the
+licence on this text. See [Wikipedia's reuse guide](https://en.wikipedia.org/wiki/Wikipedia:Reusing_Wikipedia_content).
+
+## Open-Meteo (historical weather and elevation)
+
+Historical weather and elevation data retrieved from the Open-Meteo API are
+provided under **Creative Commons Attribution 4.0 International (CC BY 4.0)**.
+Credit Open-Meteo, link to [Open-Meteo](https://open-meteo.com/) and the
+[CC BY 4.0 licence](https://creativecommons.org/licenses/by/4.0/), and indicate
+if changes were made. Open-Meteo aggregates upstream data sources, which may
+have additional attribution details; see [Open-Meteo's licence page](https://open-meteo.com/en/license).
+
+
 ## TracingInsights (car telemetry)
 
 The telemetry files in `telemetry/` can be downloaded from the data repositories of

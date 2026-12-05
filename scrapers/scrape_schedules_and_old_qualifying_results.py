@@ -75,6 +75,30 @@ _NEXT_RACE_JS = r"""
 })()
 """
 
+_RACE_LINKS_JS = r"""
+(() => JSON.stringify([...document.querySelectorAll('a[href]')]
+  .map(a => {
+    const url = new URL(a.getAttribute('href'), location.href);
+    return {
+      href: url.origin + url.pathname,
+      origin: url.origin,
+      pathname: url.pathname,
+      text: a.innerText.trim()
+    };
+  })
+  .filter(link => link.origin === location.origin &&
+    /^\/races\/\d{4}-[^/]+\/?$/.test(link.pathname))
+))()
+"""
+
+_PAGE_DIAGNOSTICS_JS = r"""
+(() => JSON.stringify({
+  title: document.title,
+  url: location.href,
+  text: (document.body?.innerText || '').slice(0, 500)
+}))()
+"""
+
 # formula1db.com session codes, as seen on its race pages: FP1-FP4, Q0 (pre-qualifying),
 # Q (single session), Q1-Q3, SQ1-SQ3, S, WU, R.
 SESSION_LABELS = {
@@ -129,32 +153,45 @@ class ScQScraper:
         if re.search(r"/races/[^/?#]+/?$", url.split("?")[0]):
             self.__update_next_page()
 
-    def launch(self, season, round):
+    def launch(self, season, round, grand_prix_name=None):
         if self.launched:
             return
         attempts = 3
         for attempt in range(1, attempts + 1):
             self.__handle_page_change(f"https://www.formula1db.com/races?season={season}&round={round}")
-            self.sb.sleep(4)
-            # The site is flaky here: the list item is sometimes missing or the
-            # click doesn't navigate. Retry those, but fail loudly on the last.
-            try:
-                self.sb.click("ul#race-name-list li:nth-child(1)")
-                self.sb.sleep(2.5)
-                # Clicking a race changes the browser location, but
-                # __handle_page_change above only recorded the index URL. Keep
-                # the actual race URL so the first scrape doesn't navigate back
-                # to /races/.
-                current = self.sb.get_current_url()
-                if not re.search(r"/races/[^/?#]+/?(?:[?#].*)?$", current):
-                    raise RuntimeError(
-                        f"Expected a race detail page after selecting season {season} "
-                        f"round {round}, got {current!r}"
+            race_url = None
+            expected_name = (
+                re.sub(r"[^a-z0-9]+", " ", grand_prix_name.lower()).strip()
+                if grand_prix_name
+                else None
+            )
+            for _ in range(30):
+                raw_links = self.sb.evaluate(_RACE_LINKS_JS)
+                links = json.loads(raw_links or "[]")
+                links = [
+                    link for link in links
+                    if re.search(rf"/races/{season}-[^/]+/?$", link["href"])
+                    and (
+                        expected_name is None
+                        or re.sub(r"[^a-z0-9]+", " ", link["text"].lower()).strip() == expected_name
                     )
-            except Exception:
-                if attempt == attempts:
-                    raise
-                continue
+                ]
+                if len(links) == 1:
+                    race_url = links[0]["href"]
+                    break
+                self.sb.sleep(2)
+
+            if race_url is None:
+                if attempt < attempts:
+                    continue
+                details = json.loads(self.sb.evaluate(_PAGE_DIAGNOSTICS_JS) or "{}")
+                raise RuntimeError(
+                    f"Could not find the detail link for {grand_prix_name or f'{season} round {round}'} "
+                    f"after waiting for the race list. Page: {details}"
+                )
+
+            self.__handle_page_change(race_url)
+            current = self.sb.get_current_url()
             self.current_page = self.race_page = current
             self.__update_next_page()
             self.launched = True
