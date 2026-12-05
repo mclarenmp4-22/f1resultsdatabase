@@ -83,6 +83,10 @@ SESSION_LABELS = {
 NUMBERED_SESSION_LABELS = {"FP": "Practice", "P": "Practice", "Q": "Qualifying", "SQ": "Sprint Qualifying"}
 
 
+class SourceAccessBlockedError(RuntimeError):
+    """The source is presenting an automated-traffic security verification."""
+
+
 def session_label(code, season):
     """
     The session name stored in the database for a formula1db.com session code.
@@ -122,7 +126,20 @@ class ScQScraper:
     def __handle_page_change(self, url):
         self.sb.goto(url)
         self.sb.sleep(8)
-        self.sb.solve_captcha()
+        verification = self.sb.evaluate(
+            """(() => {
+              const title = (document.title || '').toLowerCase();
+              const text = (document.body?.innerText || '').toLowerCase();
+              return title.includes('just a moment') ||
+                text.includes('performing security verification') ||
+                text.includes('uses a security service to protect against malicious bots');
+            })()"""
+        )
+        if verification:
+            raise SourceAccessBlockedError(
+                "formula1db.com is presenting a security verification page; "
+                "the backfill stopped without attempting to bypass it."
+            )
         self.__slow_scroll_to_bottom()
         self.sb.sleep(2.5)
         self.current_page = url
@@ -151,6 +168,8 @@ class ScQScraper:
                         f"Expected a race detail page after selecting season {season} "
                         f"round {round}, got {current!r}"
                     )
+            except SourceAccessBlockedError:
+                raise
             except Exception:
                 if attempt == attempts:
                     raise

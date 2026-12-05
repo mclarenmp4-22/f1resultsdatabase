@@ -178,7 +178,7 @@ To refresh schedules and qualifying data from formula1db.com for a season range:
 ```bash
 python updaters/update_schedules_and_old_qualifying_results.py --seasons 1961-2026 --continue-on-error --failure-report backfill-failures.txt
 ```
-The updater commits each completed Grand Prix independently. With `--continue-on-error`, a failed Grand Prix is rolled back, recorded in the failure report, and the next one is attempted. Use `--db PATH` to select a database file; `--dry-run` still rolls back all changes. The one-time Madrid backfill workflow downloads the latest release database, saves a pre-backfill copy, and publishes successful updates as a dated `v2.10.4+YYYYMMDD` release.
+The updater commits each completed Grand Prix independently. With `--continue-on-error`, a failed Grand Prix is rolled back and recorded in the failure report; a detected source security-verification page stops the run immediately rather than retrying every race. Use `--db PATH` to select a database file; `--dry-run` still rolls back all changes. The one-time Madrid backfill workflow downloads the latest release database, saves a pre-backfill copy, and publishes successful updates as a dated `v2.10.4+YYYYMMDD` release. It checkpoints between year ranges and stops later ranges if a phase makes no progress or the source blocks access.
 
 ## Update race reports only:
 If you only want to refresh race reports in the `RaceReports` table, you can use:

@@ -141,6 +141,10 @@ jobs:
               summary = json.loads(Path("backfill-summary-1961-1982.json").read_text(encoding="utf-8"))
           else:
               summary = {"completed": 0, "errors": 1}
+          if summary.get("source_blocked"):
+              raise RuntimeError("formula1db.com blocked automated access; checkpoint saved and later phases stopped")
+          if summary["completed"] == 0:
+              raise RuntimeError("No Grand Prix completed in this phase; checkpoint saved and later phases stopped")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               output.write(f"completed={summary['completed']}\n")
               output.write(f"errors={summary['errors']}\n")
@@ -226,6 +230,10 @@ jobs:
               summary = json.loads(Path("backfill-summary-1983-2005.json").read_text(encoding="utf-8"))
           else:
               summary = {"completed": 0, "errors": 1}
+          if summary.get("source_blocked"):
+              raise RuntimeError("formula1db.com blocked automated access; checkpoint saved and later phases stopped")
+          if summary["completed"] == 0:
+              raise RuntimeError("No Grand Prix completed in this phase; checkpoint saved and later phases stopped")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               output.write(f"completed={summary['completed']}\n")
               output.write(f"errors={summary['errors']}\n")
@@ -311,6 +319,10 @@ jobs:
               summary = json.loads(Path("backfill-summary-2006-2015.json").read_text(encoding="utf-8"))
           else:
               summary = {"completed": 0, "errors": 1}
+          if summary.get("source_blocked"):
+              raise RuntimeError("formula1db.com blocked automated access; checkpoint saved and later phases stopped")
+          if summary["completed"] == 0:
+              raise RuntimeError("No Grand Prix completed in this phase; checkpoint saved and later phases stopped")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               output.write(f"completed={summary['completed']}\n")
               output.write(f"errors={summary['errors']}\n")
@@ -399,6 +411,10 @@ jobs:
               summary = json.loads(Path("backfill-summary-2016-2026.json").read_text(encoding="utf-8"))
           else:
               summary = {"completed": 0, "errors": 1}
+          if summary.get("source_blocked"):
+              raise RuntimeError("formula1db.com blocked automated access; checkpoint saved and later phases stopped")
+          if summary["completed"] == 0:
+              raise RuntimeError("No Grand Prix completed in this phase; checkpoint saved and later phases stopped")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               output.write(f"completed={summary['completed']}\n")
               output.write(f"errors={summary['errors']}\n")

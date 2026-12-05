@@ -29,7 +29,10 @@ LAST_OLD_QUALIFYING_SEASON = 1982
 FIRST_KNOCKOUT_SEASON = 2006
 sys.path.insert(0, str(ROOT))
 
-from scrapers.scrape_schedules_and_old_qualifying_results import ScQScraper
+from scrapers.scrape_schedules_and_old_qualifying_results import (
+    ScQScraper,
+    SourceAccessBlockedError,
+)
 
 
 def normalize_name(name):
@@ -272,6 +275,7 @@ def main():
     previous_gp = None
     failures = []
     completed = 0
+    source_blocked = False
     try:
         if args.dry_run:
             cur.execute("BEGIN")
@@ -351,6 +355,9 @@ def main():
                         print(cleanup_message, file=sys.stderr)
                 scraper = None
                 previous_gp = None
+                if isinstance(exc, SourceAccessBlockedError):
+                    source_blocked = True
+                    break
                 if not args.continue_on_error:
                     raise
         if args.dry_run:
@@ -373,7 +380,15 @@ def main():
     if args.summary_file:
         args.summary_file.parent.mkdir(parents=True, exist_ok=True)
         args.summary_file.write_text(
-            json.dumps({"selected": len(gps), "completed": completed, "errors": len(failures)}) + "\n",
+            json.dumps(
+                {
+                    "selected": len(gps),
+                    "completed": completed,
+                    "errors": len(failures),
+                    "source_blocked": source_blocked,
+                }
+            )
+            + "\n",
             encoding="utf-8",
         )
     if failures:
