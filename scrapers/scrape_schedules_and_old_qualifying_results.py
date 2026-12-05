@@ -88,7 +88,7 @@ _RACE_LINKS_JS = r"""
   })
   .filter(link => link.origin === location.origin &&
     /^\/races\/\d{4}-[^/]+\/?$/.test(link.pathname))
-)()
+))()
 """
 
 _PAGE_DIAGNOSTICS_JS = r"""
@@ -156,7 +156,7 @@ class ScQScraper:
     def launch(self, season, round, grand_prix_name=None):
         if self.launched:
             return
-        attempts = 2
+        attempts = 3
         for attempt in range(1, attempts + 1):
             self.__handle_page_change(f"https://www.formula1db.com/races?season={season}&round={round}")
             race_url = None
