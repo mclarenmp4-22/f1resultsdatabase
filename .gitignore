@@ -1,4 +1,5 @@
 sessionresults.db
+sessionresults.db.trackstatus-backup-*
 .venv
 compress_db.py
 /__pycache__/
@@ -14,3 +15,4 @@ wikipedia_circuit_directions.json
 /assets/tessdata/
 tests/
 /telemetry/
+/tests

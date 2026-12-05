@@ -536,7 +536,7 @@ Only rows with `StatsF1Data IS NULL` are scraped. Ollama is required only for `l
    - **needstatsupdate**: Internal flag for statistical calculations. _BOOLEAN_
 
 5. ### Sessions
-   This table contains the schedule for every session (Practice, Qualifying, Sprint, Race) of a Grand Prix. This data is available intermittently from 1961. The sessions, their start/end times and the circuit timezone come from formula1db.com. Many sessions up to the 1970s have no known time, leaving the time columns NULL.
+   This table contains the schedule for every session (Practice, Qualifying, Sprint, Race) of a Grand Prix. Race start times from 1950 to 1961 are scraped from chicanef1.com, while full session schedules, start/end times and circuit timezones from 1961 onwards come from formula1db.com. Many sessions up to the 1970s have no known time, leaving the time columns NULL.
    **Columns:**
    - **ID**: Unique session ID. _INTEGER PRIMARY KEY AUTOINCREMENT_
    - **GrandPrix**: Name of the Grand Prix. _TEXT_
@@ -1117,6 +1117,8 @@ Only rows with `StatsF1Data IS NULL` are scraped. Ollama is required only for `l
     - **Sector3Time**: Time spent in Sector 3. _REAL_
     - **TyreAge**: Number of laps the current set of tyres has done, in all sessions, not just the current session. For 2015-2017 it comes from motorsport.com where that gives lap counts. The TUMFTM tyre age (`update_tum_timing.py --tyre-age`) is modelled: top-10 starters are given 2 laps at the start and every set fitted at a pit stop counts as new, so used sets are under-aged. _INTEGER_
     - **TrackStatus**: Condition of the track (Green, Yellow, SC, VSC, etc.).  Safety Car info is available from the first ever deployment of the safety car (1973 Canadian Grand Prix), however from 2015 to 2017, if there is a safety car or virtual safety car, the track status will contain both "Safety Car" and "Virtual Safety Car" as there is no differentiation in our source data for this period. [VSC_SC_Phases](#34-vsc_sc_phases) tells the two apart where the TUMFTM database is loaded. _TEXT_
+    - **TyreAge**: Number of laps the current set of tyres has done, in all sessions, not just the current session. _INTEGER_
+    - **TrackStatus**: Condition of the track (Green, Yellow, SC, VSC, etc.). StatsF1 lap-by-lap annotations covers the 1973 Canadian Grand Prix onwards and distinguish VSC from SC from 2015 onward. Other track-status flags from 2018 onward are also available from TracingInsights. _TEXT_
     - **QualifyingSegment**: For qualifying laps, which segment (Q1, Q2, Q3, SQ1, SQ2, SQ3) it belongs to. _TEXT_
     - **SessionLapStartTime**: The session time in which the lap was started, for example, if the lap was started 30 minutes into the session, it would be 30:00.000 _TEXT_
     - **SessionLapStartTimeInSeconds**: Session lap start time in seconds. _REAL_

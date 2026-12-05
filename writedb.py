@@ -26,6 +26,14 @@ from scrapers.circuit_layout_scraper import (
     parse_circuit_metadata,
     save_circuit_layout_version,
 )
+from scrapers.pitwall_lap_times import (
+    assign_pitwall_comparison_times,
+    map_pitwall_driver_names,
+)
+from scrapers.statsf1_track_status import (
+    merge_track_statuses,
+    parse_statsf1_track_status,
+)
 from scrapers.telemetry_scraper import save_telemetry as download_telemetry
 from scrapers import scrape_race_times, scrape_tyre_history, tum_timing
 
@@ -353,7 +361,11 @@ def fetch_url(url, retries=3, extra_headers=None):
                     "You have been IP blocked by statsf1.com. Please wait and try again after 24 hours."
                 )
             response.raise_for_status()
-            if "statsf1.com" in url:
+            parsed_host = urllib.parse.urlparse(url).hostname
+            if parsed_host and (
+                parsed_host == "statsf1.com"
+                or parsed_host.endswith(".statsf1.com")
+            ):
                 time.sleep(random.uniform(4, 15))
             return response
         except Exception as e:
@@ -651,6 +663,74 @@ def save_scraped_schedule(cursor, grandprix_name, grandprix_id, schedule):
             'enddt': end_local,
             'timezone': scheduled['timezone'],
         }, grandprix_id)
+
+
+_chicanef1_season_urls = {}
+
+
+def save_chicanef1_race_start_time(cursor, year, round_number, grandprix_name, grandprix_id):
+    """Populate Race start time for 1950-1961 from chicanef1.com if not already set."""
+    from zoneinfo import ZoneInfo
+    from scrapers.scrape_chicanef1_start_times import fetch_season_race_urls, scrape_race_start_time
+
+    cursor.execute(
+        "SELECT SessionNumber, StartTimeTimestampUTC, SessionTimezone FROM Sessions WHERE GrandPrixID = ? AND SessionName = 'Race' ORDER BY ID LIMIT 1",
+        (grandprix_id,),
+    )
+    existing = cursor.fetchone()
+    if existing and existing[1] is not None:
+        return
+
+    if year not in _chicanef1_season_urls:
+        _chicanef1_season_urls[year] = fetch_season_race_urls(year)
+    race_url = _chicanef1_season_urls[year].get(round_number)
+    if not race_url:
+        return
+
+    start_hhmm = scrape_race_start_time(race_url)
+    if not start_hhmm:
+        return
+
+    cursor.execute("SELECT Date, CircuitID FROM GrandsPrix WHERE ID = ?", (grandprix_id,))
+    gp_row = cursor.fetchone()
+    if not gp_row or not gp_row[0]:
+        return
+    race_date_str, circuit_id = gp_row
+
+    tz_name = existing[2] if existing and existing[2] else None
+    if not tz_name and circuit_id:
+        cursor.execute("SELECT Latitude, Longitude FROM Circuits WHERE ID = ?", (circuit_id,))
+        coords = cursor.fetchone()
+        if coords and coords[0] is not None and coords[1] is not None:
+            tz_name = timezone_finder.timezone_at(lat=coords[0], lng=coords[1])
+
+    hour, minute = map(int, start_hhmm.split(':'))
+    race_date = datetime.date.fromisoformat(race_date_str[:10])
+    tz = ZoneInfo(tz_name) if tz_name else datetime.timezone.utc
+    start_local = datetime.datetime(race_date.year, race_date.month, race_date.day, hour, minute, tzinfo=tz)
+    start_utc = start_local.astimezone(datetime.timezone.utc)
+
+    if existing:
+        session_number = existing[0]
+    else:
+        cursor.execute("SELECT COALESCE(MAX(SessionNumber), 0) + 1 FROM Sessions WHERE GrandPrixID = ?", (grandprix_id,))
+        session_number = cursor.fetchone()[0]
+
+    upsert_session_record(cursor, grandprix_name, {
+        'name': 'Race',
+        'sessionnumber': session_number,
+        'wassessioncancelled': False,
+        'starttimetimestamputc': int(start_utc.timestamp()),
+        'endtimetimestamputc': None,
+        'starttimetimestamp': int(start_utc.timestamp() + start_local.utcoffset().total_seconds()),
+        'endtimetimestamp': None,
+        'precisestarttime': True,
+        'startdtutc': start_utc,
+        'enddtutc': None,
+        'startdt': start_local,
+        'enddt': None,
+        'timezone': tz_name,
+    }, grandprix_id)
 
 
 def scq_gap(text):
@@ -4555,23 +4635,25 @@ def parse_lap_by_lap(linkhref, entrants, dataid=None, dataidrace=None, year=None
         for row in lap_rows:
             lap_td = row.find("td", class_="numlap")
             lap_number = int(lap_td.text.strip())
-            # Check for safety car
-            safetycar = "sc" in lap_td.get("class", [])
-            if year > 2015 and safetycar:
-                track_status = ["Safety Car"]
-            elif 2015 <= year <= 2017 and safetycar:
-                track_status = ["Safety Car", "Virtual Safety Car"]  # no differentiaton in this period
+            year_int = int(year) if year is not None else None
+            if year_int is not None and 2006 <= year_int <= 2018:
+                track_status = parse_statsf1_track_status(lap_td)
+            else:
+                track_status = []
             position_cells = row.find_all("td")[1:]  # Skip lap number
             for position, cell in enumerate(position_cells, start=1):
                 code = cell.text.strip()
                 if code in resolved_driver_map:
-                    output.append({
+                    lap_data = {
                         "position": position,
                         "driver": resolved_driver_map[code]["driver"],
                         "number": resolved_driver_map[code]["number"],
                         "lap": lap_number,
                         "type": "grandprix" if linkhref.endswith('/tour-par-tour.aspx') else "sprint",
-                    })
+                    }
+                    if track_status:
+                        lap_data["status"] = json.dumps(track_status)
+                    output.append(lap_data)
     else:
         if gp.endswith('Indianapolis 500'):
             print("Lap by lap data not found")
@@ -4583,39 +4665,25 @@ def parse_lap_by_lap(linkhref, entrants, dataid=None, dataidrace=None, year=None
         # https://pitwall.app/analysis/compare-lap-times?season=76&race=1148&main_driver=541&compare_driver=614&button=
         open_url(f"https://pitwall.app/analysis/compare-lap-times?season={dataid}&race={dataidrace}")
         lxc = soup.find_all('span', {'input-id': 'main_driver'})
-        comparecounter = 1
+        pitwall_driver_names = map_pitwall_driver_names(
+            lxc, resolved_driver_map, normalize_name
+        )
         constructedurl = f"https://pitwall.app/analysis/compare-lap-times?season={dataid}&race={dataidrace}"
         if len(lxc) % 2 == 1:
             lxc.append(lxc[0])
-        for x in lxc:
-            if comparecounter == 1:
-                constructedurl += f"&main_driver={x['data-id']}"
-                comparecounter += 1
-            elif comparecounter == 2:
-                open_url(constructedurl + f"&compare_driver={x['data-id']}")
-                comparecounter = 1
-                constructedurl = f"https://pitwall.app/analysis/compare-lap-times?season={dataid}&race={dataidrace}"
-                laps = soup.find_all('div', class_='lap')
-                cacheddrivers = []
-                for lap in laps:
-                    findlapnumber = int(lap.find('div', class_='lap-number').text.strip().replace('Lap ', ''))
-
-                    maindriver = lap.find('div', class_='main-driver')
-                    if maindriver.find('div', class_ = 'time').text.strip() != '':
-                        driverposition = int(re.sub(r'\D', '', maindriver.find('span', class_='label').text.strip()))
-                        for entrant in output:
-                            if entrant['position'] == driverposition and entrant['lap'] == findlapnumber:
-                                entrant['time'] = maindriver.find('div', class_='time').text.strip()
-                                entrant['time_in_seconds'] = tts(maindriver.find('div', class_='time').text.strip())
-                                break
-                    comparedriver = lap.find('div', class_='compare-driver')
-                    if comparedriver.find('div', class_ = 'time').text.strip() != '':
-                        driverposition = int(re.sub(r'\D', '', comparedriver.find('span', class_='label').text.strip()))
-                        for entrant in output:
-                            if entrant['position'] == driverposition and entrant['lap'] == findlapnumber:
-                                entrant['time'] = comparedriver.find('div', class_='time').text.strip()
-                                entrant['time_in_seconds'] = tts(comparedriver.find('div', class_='time').text.strip())
-                                break   
+        for index in range(0, len(lxc), 2):
+            main_driver_id = lxc[index]["data-id"]
+            compare_driver_id = lxc[index + 1]["data-id"]
+            main_driver = pitwall_driver_names[main_driver_id]
+            compare_driver = pitwall_driver_names[compare_driver_id]
+            open_url(
+                f"{constructedurl}&main_driver={main_driver_id}"
+                f"&compare_driver={compare_driver_id}"
+            )
+            laps = soup.find_all('div', class_='lap')
+            assign_pitwall_comparison_times(
+                output, laps, main_driver, compare_driver, tts
+            )
     lap_index = {}
     for e in output:
         lap_index[(e["driver"], e["lap"])] = e
@@ -4695,7 +4763,9 @@ def parse_lap_by_lap(linkhref, entrants, dataid=None, dataidrace=None, year=None
                                     entrant_entry["s2"] = ti_lap["s2"]
                                     entrant_entry["s3"] = ti_lap["s3"]
                                     entrant_entry["life"] = ti_lap["life"]
-                                    entrant_entry["status"] = ti_lap["status"]
+                                    entrant_entry["status"] = merge_track_statuses(
+                                        entrant_entry.get("status"), ti_lap["status"]
+                                    )
                                     entrant_entry["sessionlapstarttime"] = ti_lap["sessionlapstarttime"]
                                     entrant_entry["sessionlapstarttimeinseconds"] = ti_lap["sessionlapstarttimeinseconds"]
                                     entrant_entry["sessionlapstarttimeindatetimeutc"] = ti_lap["sessionlapstarttimeindatetimeutc"]
@@ -4742,7 +4812,9 @@ def parse_lap_by_lap(linkhref, entrants, dataid=None, dataidrace=None, year=None
                                     entrant_entry["s2"] = ti_lap.get("s2")
                                     entrant_entry["s3"] = ti_lap.get("s3")
                                     entrant_entry["life"] = ti_lap.get("life")
-                                    entrant_entry["status"] = json.dumps(ti_lap.get("status"))
+                                    entrant_entry["status"] = merge_track_statuses(
+                                        entrant_entry.get("status"), ti_lap.get("status")
+                                    )
                                     entrant_entry["time"] = ti_lap["time"]
                                     entrant_entry["time_in_seconds"] = ti_lap.get("timeinseconds")
                                     entrant_entry["sessionlapstartttime"] =  ti_lap["sessionlapstarttime"]
@@ -5394,6 +5466,8 @@ for season in seasons[index:]:
         scq_scraper = get_scq_scraper(year, grandsprix.index(grandprix) + 1)
         scq_schedule = scq_scraper.scrape_schedule()
         save_scraped_schedule(cur, gp, race_info['race_number'], scq_schedule)
+        if 1950 <= year <= 1961:
+            save_chicanef1_race_start_time(cur, year, grandsprix.index(grandprix) + 1, gp, race_info['race_number'])
         ensure_combined_qualifying_session(cur, gp, race_info['race_number'], year)
         ensure_combined_qualifying_session(cur, gp, race_info['race_number'], year, sprint=True)
         save_race_control_messages(cur, year, grandsprix.index(grandprix) + 1, gp, race_info['race_number'])
