@@ -103,6 +103,7 @@ jobs:
             --seasons 1961-1982 \
             --db sessionresults.db \
             --continue-on-error \
+            --max-consecutive-errors 3 \
             --failure-report backfill-failures-1961-1982.txt \
             --summary-file backfill-summary-1961-1982.json 2>&1 | tee backfill-1961-1982.log
 
@@ -141,8 +142,8 @@ jobs:
               summary = json.loads(Path("backfill-summary-1961-1982.json").read_text(encoding="utf-8"))
           else:
               summary = {"completed": 0, "errors": 1}
-          if summary.get("source_blocked"):
-              raise RuntimeError("formula1db.com blocked automated access; checkpoint saved and later phases stopped")
+          if summary.get("stopped_early"):
+              raise RuntimeError("Repeated Grand Prix failures; checkpoint saved and later phases stopped")
           if summary["completed"] == 0:
               raise RuntimeError("No Grand Prix completed in this phase; checkpoint saved and later phases stopped")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
@@ -192,6 +193,7 @@ jobs:
             --seasons 1983-2005 \
             --db sessionresults.db \
             --continue-on-error \
+            --max-consecutive-errors 3 \
             --failure-report backfill-failures-1983-2005.txt \
             --summary-file backfill-summary-1983-2005.json 2>&1 | tee backfill-1983-2005.log
 
@@ -230,8 +232,8 @@ jobs:
               summary = json.loads(Path("backfill-summary-1983-2005.json").read_text(encoding="utf-8"))
           else:
               summary = {"completed": 0, "errors": 1}
-          if summary.get("source_blocked"):
-              raise RuntimeError("formula1db.com blocked automated access; checkpoint saved and later phases stopped")
+          if summary.get("stopped_early"):
+              raise RuntimeError("Repeated Grand Prix failures; checkpoint saved and later phases stopped")
           if summary["completed"] == 0:
               raise RuntimeError("No Grand Prix completed in this phase; checkpoint saved and later phases stopped")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
@@ -281,6 +283,7 @@ jobs:
             --seasons 2006-2015 \
             --db sessionresults.db \
             --continue-on-error \
+            --max-consecutive-errors 3 \
             --failure-report backfill-failures-2006-2015.txt \
             --summary-file backfill-summary-2006-2015.json 2>&1 | tee backfill-2006-2015.log
 
@@ -319,8 +322,8 @@ jobs:
               summary = json.loads(Path("backfill-summary-2006-2015.json").read_text(encoding="utf-8"))
           else:
               summary = {"completed": 0, "errors": 1}
-          if summary.get("source_blocked"):
-              raise RuntimeError("formula1db.com blocked automated access; checkpoint saved and later phases stopped")
+          if summary.get("stopped_early"):
+              raise RuntimeError("Repeated Grand Prix failures; checkpoint saved and later phases stopped")
           if summary["completed"] == 0:
               raise RuntimeError("No Grand Prix completed in this phase; checkpoint saved and later phases stopped")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
@@ -373,6 +376,7 @@ jobs:
             --seasons 2016-2026 \
             --db sessionresults.db \
             --continue-on-error \
+            --max-consecutive-errors 3 \
             --failure-report backfill-failures-2016-2026.txt \
             --summary-file backfill-summary-2016-2026.json 2>&1 | tee backfill-2016-2026.log
 
@@ -411,8 +415,8 @@ jobs:
               summary = json.loads(Path("backfill-summary-2016-2026.json").read_text(encoding="utf-8"))
           else:
               summary = {"completed": 0, "errors": 1}
-          if summary.get("source_blocked"):
-              raise RuntimeError("formula1db.com blocked automated access; checkpoint saved and later phases stopped")
+          if summary.get("stopped_early"):
+              raise RuntimeError("Repeated Grand Prix failures; checkpoint saved and later phases stopped")
           if summary["completed"] == 0:
               raise RuntimeError("No Grand Prix completed in this phase; checkpoint saved and later phases stopped")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:

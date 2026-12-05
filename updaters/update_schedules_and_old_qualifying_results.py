@@ -29,10 +29,7 @@ LAST_OLD_QUALIFYING_SEASON = 1982
 FIRST_KNOCKOUT_SEASON = 2006
 sys.path.insert(0, str(ROOT))
 
-from scrapers.scrape_schedules_and_old_qualifying_results import (
-    ScQScraper,
-    SourceAccessBlockedError,
-)
+from scrapers.scrape_schedules_and_old_qualifying_results import ScQScraper
 
 
 def normalize_name(name):
@@ -245,7 +242,14 @@ def main():
         help="write one line per failed Grand Prix to this file",
     )
     parser.add_argument("--summary-file", type=Path, help="write JSON counts for the completed backfill")
+    parser.add_argument(
+        "--max-consecutive-errors",
+        type=int,
+        help="stop after this many consecutive Grand Prix failures",
+    )
     args = parser.parse_args()
+    if args.max_consecutive_errors is not None and args.max_consecutive_errors < 1:
+        parser.error("--max-consecutive-errors must be at least 1")
     if not args.db.exists():
         raise FileNotFoundError(f"{args.db} does not exist.")
 
@@ -275,7 +279,8 @@ def main():
     previous_gp = None
     failures = []
     completed = 0
-    source_blocked = False
+    consecutive_errors = 0
+    stopped_early = False
     try:
         if args.dry_run:
             cur.execute("BEGIN")
@@ -302,7 +307,7 @@ def main():
                         scraper.close_session()
                         scraper = None
                     scraper = ScQScraper()
-                    scraper.launch(gp["season"], gp["round"])
+                    scraper.launch(gp["season"], gp["round"], gp["name"])
 
                 if f"/races/{gp['season']}-" not in scraper.race_page:
                     raise RuntimeError(
@@ -333,6 +338,7 @@ def main():
                 else:
                     conn.commit()
                 completed += 1
+                consecutive_errors = 0
                 previous_gp = gp
             except Exception as exc:
                 if args.dry_run:
@@ -355,8 +361,17 @@ def main():
                         print(cleanup_message, file=sys.stderr)
                 scraper = None
                 previous_gp = None
-                if isinstance(exc, SourceAccessBlockedError):
-                    source_blocked = True
+                consecutive_errors += 1
+                if (
+                    args.continue_on_error
+                    and args.max_consecutive_errors is not None
+                    and consecutive_errors >= args.max_consecutive_errors
+                ):
+                    stopped_early = True
+                    print(
+                        f"Stopping after {consecutive_errors} consecutive Grand Prix failures.",
+                        file=sys.stderr,
+                    )
                     break
                 if not args.continue_on_error:
                     raise
@@ -385,7 +400,7 @@ def main():
                     "selected": len(gps),
                     "completed": completed,
                     "errors": len(failures),
-                    "source_blocked": source_blocked,
+                    "stopped_early": stopped_early,
                 }
             )
             + "\n",
