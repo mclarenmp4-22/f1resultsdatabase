@@ -30,3 +30,19 @@ Telemetry that `Source = 'FastF1'` marks was loaded with
 service, using the F1 TV account of whoever ran the scraper. FastF1 is used as a library
 and is not redistributed in this repository. The data belongs to Formula 1; read the F1 TV
 terms of use before sharing files obtained that way.
+
+## TUMFTM f1-timing-database (optional, 2014-2017 timing)
+
+`HistoricalRaceTiming`, `VSC_SC_Phases` and some `LapByLap` tyre columns can be loaded from the
+[TUMFTM f1-timing-database](https://github.com/TUMFTM/f1-timing-database) with
+`updaters/update_tum_timing.py`. The file is not part of this repository and is only read when
+`F1_TUM_DATABASE` points at it.
+
+- **What it is:** a SQLite database of lap-by-lap race data for 2014-2019, built mainly on the Ergast
+  Motor Racing Developer API, with Safety Car/Virtual Safety Car phases, tyre compounds and other data
+  added by its authors. The number of accidents and failures it holds comes from RaceFans.
+- **Licence:** Creative Commons Attribution-NonCommercial-ShareAlike 3.0 Unported (CC BY-NC-SA 3.0),
+  <https://creativecommons.org/licenses/by-nc-sa/3.0/>. It is not the ODbL used for this database.
+- **Changes made here:** gap, interval and elapsed race time are copied as they are; compounds are
+  renamed from absolute names (A1 to A5) to the season's tyre names; stint numbers are counted from the pit stops.
+- **Attribution:** TUMFTM (Technical University of Munich) and its contact person Alexander Heilmeier, as named in the database's README.

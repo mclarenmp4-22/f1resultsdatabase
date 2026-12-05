@@ -1,10 +1,15 @@
 import sqlite3
 import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from scrapers import tum_timing
 
 def delete_season(year):
     try:
         conn = sqlite3.connect("sessionresults.db")
         cursor = conn.cursor()
+        tum_timing.ensure_tables(cursor)  # databases built before these tables existed do not have them
         
         # Check if season exists
         cursor.execute("SELECT 1 FROM Seasons WHERE Season = ?", (year,))
@@ -26,6 +31,8 @@ def delete_season(year):
             cursor.execute(f"DELETE FROM GrandPrixResults WHERE grandprixid IN ({gp_ids_str})")
             cursor.execute(f"DELETE FROM PitStopSummary WHERE GrandPrixID IN ({gp_ids_str})")
             cursor.execute(f"DELETE FROM LapByLap WHERE GrandPrixID IN ({gp_ids_str})")
+            cursor.execute(f"DELETE FROM HistoricalRaceTiming WHERE GrandPrixID IN ({gp_ids_str})")
+            cursor.execute(f"DELETE FROM VSC_SC_Phases WHERE GrandPrixID IN ({gp_ids_str})")
             cursor.execute(f"DELETE FROM InSeasonProgressDrivers WHERE GrandPrixID IN ({gp_ids_str})")
             cursor.execute(f"DELETE FROM InSeasonProgressConstructors WHERE GrandPrixID IN ({gp_ids_str})")
             cursor.execute(f"DELETE FROM Sessions WHERE GrandPrixID IN ({gp_ids_str})")
