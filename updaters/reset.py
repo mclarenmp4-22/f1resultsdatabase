@@ -1,4 +1,9 @@
 import sqlite3
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from scrapers import tum_timing
 
 conn = sqlite3.connect("sessionresults.db")
 cursor = conn.cursor()
@@ -8,7 +13,7 @@ tables = [
     "Engines", "Tyres", "Chassis", "EngineModels", "Circuits", "CircuitLayouts",
     "GrandPrixResults", "PitStopSummary", "LapByLap",
     "DriversChampionship", "ConstructorsChampionship",
-    "InSeasonProgressDrivers", "InSeasonProgressConstructors", "Nationalities", "RaceReports", "Sessions", "MaxSpeeds", "RaceControlMessages", "WeatherData", "FamilyRelations", "HistoricalWeather", "ScheduleVersions", "Schedule", "ScheduleSessions", "CircuitMarkers", "RedFlags", "TelemetryIndex"
+    "InSeasonProgressDrivers", "InSeasonProgressConstructors", "Nationalities", "RaceReports", "Sessions", "MaxSpeeds", "RaceControlMessages", "WeatherData", "FamilyRelations", "HistoricalWeather", "ScheduleVersions", "Schedule", "ScheduleSessions", "CircuitMarkers", "RedFlags", "TelemetryIndex", "HistoricalRaceTiming", "VSC_SC_Phases"
 ]
 
 for table in tables:
@@ -972,6 +977,9 @@ cursor.execute('''CREATE TABLE TelemetryIndex (
     FOREIGN KEY (DriverID) REFERENCES Drivers(ID),
     UNIQUE (SessionID, DriverID)
 )''')
+
+# HistoricalRaceTiming and VSC_SC_Phases (2014-2017, from the optional TUMFTM database); their SQL lives in scrapers/tum_timing.py
+tum_timing.ensure_tables(cursor)
 
 conn.commit()
 conn.close()

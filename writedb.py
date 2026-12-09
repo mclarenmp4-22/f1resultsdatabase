@@ -35,7 +35,7 @@ from scrapers.statsf1_track_status import (
     parse_statsf1_track_status,
 )
 from scrapers.telemetry_scraper import save_telemetry as download_telemetry
-from scrapers import scrape_race_times, scrape_tyre_history
+from scrapers import scrape_race_times, scrape_tyre_history, tum_timing
 
 # 1. Convert Python date/time objects to ISO strings when saving to SQLite
 def adapt_datetime(dt):
@@ -5951,6 +5951,13 @@ for season in seasons[index:]:
             for unplaced_driver in scrape_tyre_history.save_tyre_history(cur, race_info['race_number'], gp, year):
                 print(f"Tyre history NOT PLACED for {unplaced_driver} in {gp}: his stints do not fit his pit stops.")
             print("Tyre history saved to database")
+
+        # Gap, interval, SC/VSC phases and the tyres still empty for 2014-2017, from the optional TUMFTM database (F1_TUM_DATABASE)
+        if tum_timing.FIRST_SEASON <= year <= tum_timing.LAST_SEASON and tum_timing.is_configured():
+            tum_report = tum_timing.save_tum_timing(cur, tum_timing.open_tum(), race_info['race_number'], gp, year)
+            for tum_driver, tum_reason in tum_report['not_loaded']:
+                print(f"TUM tyres NOT LOADED for {tum_driver} in {gp}: {tum_reason}.")
+            print(f"TUM timing saved to database ({tum_report['timing_rows']} timing rows, {tum_report['phases']} SC/VSC phases, tyres on {tum_report['filled']} laps)")
 
         save_telemetry_data(cur, year, gp, race_info['race_number'])
 
