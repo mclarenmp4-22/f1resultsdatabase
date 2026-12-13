@@ -78,6 +78,9 @@ jobs:
       - name: Set up Chrome
         uses: browser-actions/setup-chrome@v1
 
+      - name: Check out backfill branch
+        uses: actions/checkout@v4
+
       - name: Test the existing SeleniumBase page flow once
         run: |
           python - <<'PY'
@@ -115,6 +118,7 @@ jobs:
               }))
           finally:
               browser.quit()
+          PY
 
   backfill_1961_1982:
     if: >-
