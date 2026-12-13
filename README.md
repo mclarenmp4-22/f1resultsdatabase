@@ -531,6 +531,9 @@ Only rows with `StatsF1Data IS NULL` are scraped. Ollama is required only for `l
    - **StartTimeTimestamp**: Start time local timestamp. _INTEGER_
    - **EndTimeTimestamp**: End time local timestamp. _INTEGER_
    - **IfPreciseStartTime**: Whether the start time is precise. _BOOLEAN_
+   - **IfApproximateStartTime**: Whether the start time is approximate. _BOOLEAN_
+   - **IfPreciseEndTime**: Whether the end time is precise. _BOOLEAN_
+   - **IfApproximateEndTime**: Whether the end time is approximate. _BOOLEAN_
    - **StartTimeinDatetimeUTC**: Start time in UTC datetime string. _TEXT_
    - **EndTimeinDatetimeUTC**: End time in UTC datetime string. _TEXT_
    - **StartTimeinDatetime**: Start time in local datetime string. _TEXT_
