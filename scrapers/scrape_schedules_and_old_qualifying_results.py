@@ -128,7 +128,7 @@ def session_label(code, season):
 
 class ScQScraper:
     def __init__(self):
-        self.sb = sb_cdp.Chrome(incognito=True)
+        self.sb = sb_cdp.Chrome(incognito=True, xvfb=sys.platform.startswith("linux"), headed=True)
         self.launched = False
         self.current_page = None
         self.race_page = None
