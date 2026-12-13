@@ -8,8 +8,13 @@ on:
     inputs:
       confirm_backfill:
         description: "Type RUN to backfill 1961-2026 and publish v2.10.4+YYYYMMDD"
-        required: true
+        required: false
         type: string
+      probe_access:
+        description: "Make one read-only HTTP request from a GitHub runner and report the response"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -19,11 +24,54 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  probe_formula1db_access:
+    if: >-
+      github.ref == 'refs/heads/backfill/madrid-schedules-qualifying' &&
+      github.event_name == 'workflow_dispatch' &&
+      inputs.probe_access
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Make one read-only request and report response origin
+        run: |
+          set -euo pipefail
+          url='https://www.formula1db.com/races?season=1961&round=1'
+          curl --silent --show-error --max-time 30 \
+            --dump-header response-headers.txt \
+            --output response-body.html \
+            --write-out 'HTTP_STATUS=%{http_code}\nREMOTE_IP=%{remote_ip}\n' \
+            "$url"
+          python - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          import re
+
+          headers = Path("response-headers.txt").read_text(encoding="utf-8", errors="replace")
+          print("RESPONSE_HEADERS:")
+          for line in headers.splitlines():
+              if re.match(r"(?i)^(HTTP/|server:|cf-ray:|cf-cache-status:|content-type:|date:|location:)", line):
+                  print(line)
+
+          class TextExtractor(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.parts = []
+
+              def handle_data(self, data):
+                  text = " ".join(data.split())
+                  if text:
+                      self.parts.append(text)
+
+          parser = TextExtractor()
+          parser.feed(Path("response-body.html").read_text(encoding="utf-8", errors="replace"))
+          print("RESPONSE_BODY_TEXT:", " ".join(parser.parts)[:800])
+          PY
+
   backfill_1961_1982:
     if: >-
       github.ref == 'refs/heads/backfill/madrid-schedules-qualifying' &&
       ((github.event_name == 'push' && contains(github.event.head_commit.message, '[run-madrid-backfill]')) ||
-      (github.event_name == 'workflow_dispatch' && inputs.confirm_backfill == 'RUN'))
+      (github.event_name == 'workflow_dispatch' && inputs.confirm_backfill == 'RUN' && !inputs.probe_access))
     runs-on: ubuntu-latest
     timeout-minutes: 360
     outputs:
@@ -156,7 +204,7 @@ jobs:
     if: >-
       github.ref == 'refs/heads/backfill/madrid-schedules-qualifying' &&
       ((github.event_name == 'push' && contains(github.event.head_commit.message, '[run-madrid-backfill]')) ||
-      (github.event_name == 'workflow_dispatch' && inputs.confirm_backfill == 'RUN'))
+      (github.event_name == 'workflow_dispatch' && inputs.confirm_backfill == 'RUN' && !inputs.probe_access))
     runs-on: ubuntu-latest
     timeout-minutes: 360
     outputs:
@@ -246,7 +294,7 @@ jobs:
     if: >-
       github.ref == 'refs/heads/backfill/madrid-schedules-qualifying' &&
       ((github.event_name == 'push' && contains(github.event.head_commit.message, '[run-madrid-backfill]')) ||
-      (github.event_name == 'workflow_dispatch' && inputs.confirm_backfill == 'RUN'))
+      (github.event_name == 'workflow_dispatch' && inputs.confirm_backfill == 'RUN' && !inputs.probe_access))
     runs-on: ubuntu-latest
     timeout-minutes: 360
     outputs:
@@ -339,7 +387,7 @@ jobs:
     if: >-
       github.ref == 'refs/heads/backfill/madrid-schedules-qualifying' &&
       ((github.event_name == 'push' && contains(github.event.head_commit.message, '[run-madrid-backfill]')) ||
-      (github.event_name == 'workflow_dispatch' && inputs.confirm_backfill == 'RUN'))
+      (github.event_name == 'workflow_dispatch' && inputs.confirm_backfill == 'RUN' && !inputs.probe_access))
     runs-on: ubuntu-latest
     timeout-minutes: 360
     outputs:
