@@ -112,17 +112,20 @@ def save_schedule(cur, gp, schedule):
             int(end_utc.timestamp()) if end_utc else None,
             int(start_utc.timestamp() + start_local.utcoffset().total_seconds()) if start_local else None,
             int(end_utc.timestamp() + end_local.utcoffset().total_seconds()) if end_local else None,
-            1 if start_utc else None, start_utc.isoformat() if start_utc else None,
-            end_utc.isoformat() if end_utc else None, start_local.isoformat() if start_local else None,
-            end_local.isoformat() if end_local else None, scheduled["timezone"], gp["id"],
+            1 if start_utc else 0, 0, 1 if end_utc else 0, 0,
+            start_utc.isoformat(timespec="seconds") if start_utc else None,
+            end_utc.isoformat(timespec="seconds") if end_utc else None,
+            start_local.isoformat(timespec="seconds") if start_local else None,
+            end_local.isoformat(timespec="seconds") if end_local else None, scheduled["timezone"], gp["id"],
         )
         if session_id is None:
             cur.execute(
                 """INSERT INTO Sessions (GrandPrix, SessionName, SessionNumber, WasSessionCancelled,
                    StartTimeTimestampUTC, EndTimeTimestampUTC, StartTimeTimestamp, EndTimeTimestamp,
-                   IfPreciseStartTime, StartTimeinDatetimeUTC, EndTimeinDatetimeUTC,
+                   IfPreciseStartTime, IfApproximateStartTime, IfPreciseEndTime, IfApproximateEndTime,
+                   StartTimeinDatetimeUTC, EndTimeinDatetimeUTC,
                    StartTimeinDatetime, EndTimeinDatetime, SessionTimezone, GrandPrixID)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", values,
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", values,
             )
         else:
             cur.execute(
@@ -132,6 +135,9 @@ def save_schedule(cur, gp, schedule):
                    StartTimeTimestamp=COALESCE(?, StartTimeTimestamp),
                    EndTimeTimestamp=COALESCE(?, EndTimeTimestamp),
                    IfPreciseStartTime=COALESCE(?, IfPreciseStartTime),
+                   IfApproximateStartTime=COALESCE(?, IfApproximateStartTime),
+                   IfPreciseEndTime=COALESCE(?, IfPreciseEndTime),
+                   IfApproximateEndTime=COALESCE(?, IfApproximateEndTime),
                    StartTimeinDatetimeUTC=COALESCE(?, StartTimeinDatetimeUTC),
                    EndTimeinDatetimeUTC=COALESCE(?, EndTimeinDatetimeUTC),
                    StartTimeinDatetime=COALESCE(?, StartTimeinDatetime),

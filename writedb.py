@@ -520,22 +520,52 @@ def require_session_record(session_lookup, session_key, grand_prix_name):
     return session_record
 
 
+def _to_bool_int(value):
+    return 1 if value else 0
+
+
+def _standardize_iso_dt(value, utc=False):
+    if value is None or not isinstance(value, str):
+        return value
+    text = value.strip()
+    if not text:
+        return None
+    if text.endswith('Z'):
+        text = text[:-1] + '+00:00'
+    try:
+        dt = datetime.datetime.fromisoformat(text)
+    except ValueError:
+        return value
+    if utc and dt.tzinfo is None:
+        dt = dt.replace(tzinfo=datetime.timezone.utc)
+    elif utc:
+        dt = dt.astimezone(datetime.timezone.utc)
+    return dt.isoformat(timespec='seconds')
+
+
 def upsert_session_record(cursor, grandprix_name, session_data, grandprix_id):
     canonical_session_name = canonicalize_session_name(session_data['name'])
+    precise_start = _to_bool_int(session_data.get('precisestarttime'))
+    approx_start = _to_bool_int(session_data.get('approximatestarttime'))
+    precise_end = _to_bool_int(session_data.get('preciseendtime'))
+    approx_end = _to_bool_int(session_data.get('approximateendtime'))
     values = (
         grandprix_name,
         canonical_session_name,
         session_data['sessionnumber'],
-        session_data['wassessioncancelled'],
-        session_data['starttimetimestamputc'],
-        session_data['endtimetimestamputc'],
-        session_data['starttimetimestamp'],
-        session_data['endtimetimestamp'],
-        session_data['precisestarttime'],
-        session_data['startdtutc'],
-        session_data['enddtutc'],
-        session_data['startdt'],
-        session_data['enddt'],
+        _to_bool_int(session_data.get('wassessioncancelled')),
+        session_data.get('starttimetimestamputc'),
+        session_data.get('endtimetimestamputc'),
+        session_data.get('starttimetimestamp'),
+        session_data.get('endtimetimestamp'),
+        precise_start,
+        approx_start,
+        precise_end,
+        approx_end,
+        _standardize_iso_dt(session_data.get('startdtutc'), utc=True),
+        _standardize_iso_dt(session_data.get('enddtutc'), utc=True),
+        _standardize_iso_dt(session_data.get('startdt'), utc=False),
+        _standardize_iso_dt(session_data.get('enddt'), utc=False),
         session_data.get('timezone'),
         grandprix_id,
     )
@@ -552,7 +582,8 @@ def upsert_session_record(cursor, grandprix_name, session_data, grandprix_id):
         cursor.execute(
             """SELECT GrandPrix, SessionName, SessionNumber, WasSessionCancelled,
                     StartTimeTimestampUTC, EndTimeTimestampUTC, StartTimeTimestamp,
-                    EndTimeTimestamp, IfPreciseStartTime, StartTimeinDatetimeUTC,
+                    EndTimeTimestamp, IfPreciseStartTime, IfApproximateStartTime,
+                    IfPreciseEndTime, IfApproximateEndTime, StartTimeinDatetimeUTC,
                     EndTimeinDatetimeUTC, StartTimeinDatetime, EndTimeinDatetime,
                     SessionTimezone, GrandPrixID
                FROM Sessions
@@ -568,7 +599,8 @@ def upsert_session_record(cursor, grandprix_name, session_data, grandprix_id):
                 """UPDATE Sessions
                    SET GrandPrix = ?, SessionName = ?, SessionNumber = ?, WasSessionCancelled = ?,
                        StartTimeTimestampUTC = ?, EndTimeTimestampUTC = ?, StartTimeTimestamp = ?,
-                       EndTimeTimestamp = ?, IfPreciseStartTime = ?, StartTimeinDatetimeUTC = ?,
+                       EndTimeTimestamp = ?, IfPreciseStartTime = ?, IfApproximateStartTime = ?,
+                       IfPreciseEndTime = ?, IfApproximateEndTime = ?, StartTimeinDatetimeUTC = ?,
                        EndTimeinDatetimeUTC = ?, StartTimeinDatetime = ?, EndTimeinDatetime = ?,
                        SessionTimezone = ?, GrandPrixID = ?
                    WHERE ID = ?""",
@@ -579,8 +611,9 @@ def upsert_session_record(cursor, grandprix_name, session_data, grandprix_id):
 
     cursor.execute(
         """INSERT INTO Sessions (GrandPrix, SessionName, SessionNumber, WasSessionCancelled, StartTimeTimestampUTC, EndTimeTimestampUTC, StartTimeTimestamp,
-                    EndTimeTimestamp, IfPreciseStartTime, StartTimeinDatetimeUTC, EndTimeinDatetimeUTC, StartTimeinDatetime, EndTimeinDatetime, SessionTimezone, GrandPrixID)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    EndTimeTimestamp, IfPreciseStartTime, IfApproximateStartTime, IfPreciseEndTime, IfApproximateEndTime,
+                    StartTimeinDatetimeUTC, EndTimeinDatetimeUTC, StartTimeinDatetime, EndTimeinDatetime, SessionTimezone, GrandPrixID)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         values
     )
     return cursor.lastrowid
@@ -813,7 +846,8 @@ def ensure_combined_qualifying_session(cursor, grandprix_name, grandprix_id, yea
         """
         SELECT ID, SessionName, SessionNumber, WasSessionCancelled,
                StartTimeTimestampUTC, EndTimeTimestampUTC, StartTimeTimestamp,
-               EndTimeTimestamp, IfPreciseStartTime, StartTimeinDatetimeUTC,
+               EndTimeTimestamp, IfPreciseStartTime, IfApproximateStartTime,
+               IfPreciseEndTime, IfApproximateEndTime, StartTimeinDatetimeUTC,
                EndTimeinDatetimeUTC, StartTimeinDatetime, EndTimeinDatetime, SessionTimezone
         FROM Sessions
         WHERE GrandPrixID = ?
@@ -868,13 +902,230 @@ def ensure_combined_qualifying_session(cursor, grandprix_name, grandprix_id, yea
         'starttimetimestamp': first_non_null(6),
         'endtimetimestamp': last_non_null(7),
         'precisestarttime': first_non_null(8),
-        'startdtutc': first_non_null(9),
-        'enddtutc': last_non_null(10),
-        'startdt': first_non_null(11),
-        'enddt': last_non_null(12),
-        'timezone': first_non_null(13),
+        'approximatestarttime': first_non_null(9),
+        'preciseendtime': last_non_null(10),
+        'approximateendtime': last_non_null(11),
+        'startdtutc': first_non_null(12),
+        'enddtutc': last_non_null(13),
+        'startdt': first_non_null(14),
+        'enddt': last_non_null(15),
+        'timezone': first_non_null(16),
     }
     upsert_session_record(cursor, grandprix_name, synthetic_session, grandprix_id)
+
+
+_SESSION_DURATION_MINUTES = {
+    'practice 1': 60,
+    'practice 2': 60,
+    'practice 3': 60,
+    'practice 4': 60,
+    'pre qualifying': 60,
+    'qualifying': 60,
+    'qualifying 1': 18,
+    'qualifying 2': 15,
+    'qualifying 3': 12,
+    'sprint qualifying': 44,
+    'sprint shootout': 44,
+    'warm up': 30,
+    'warmup': 30,
+    'sprint': 60,
+    'race': 120,
+}
+
+_SESSION_ORDER_WEIGHT = {
+    'pre qualifying': 10,
+    'practice 1': 20,
+    'practice 2': 30,
+    'practice 3': 40,
+    'practice 4': 50,
+    'sprint qualifying 1': 52,
+    'sprint qualifying 2': 53,
+    'sprint qualifying 3': 54,
+    'sprint qualifying': 55,
+    'sprint shootout 1': 56,
+    'sprint shootout 2': 57,
+    'sprint shootout 3': 58,
+    'sprint shootout': 59,
+    'sprint': 60,
+    'qualifying 1': 71,
+    'qualifying 2': 72,
+    'qualifying 3': 73,
+    'qualifying': 75,
+    'warm up': 85,
+    'warmup': 85,
+    'race': 100,
+}
+
+
+def _normalize_session_key(name):
+    return re.sub(r'[^a-z0-9]+', ' ', (name or '').casefold()).strip()
+
+
+def _session_duration_minutes(session_name, year):
+    key = _normalize_session_key(session_name)
+    if key in _SESSION_DURATION_MINUTES:
+        if 2000 <= year <= 2003 and key in ('practice 3', 'practice 4'):
+            return 45
+        return _SESSION_DURATION_MINUTES[key]
+    if 'practice' in key:
+        return 60
+    if 'qualifying' in key:
+        return 60
+    return 60
+
+
+def ensure_weekend_sessions(cursor, grandprix_id, grandprix_name, year):
+    """Ensure every session referenced in results exists in Sessions, infer approximate
+    start/end times where missing, and sequence SessionNumber chronologically."""
+    cursor.execute("SELECT Date, CircuitLayoutID FROM GrandsPrix WHERE ID = ?", (grandprix_id,))
+    gp_row = cursor.fetchone()
+    gp_date_str = gp_row[0] if gp_row else None
+
+    cursor.execute(
+        "SELECT SessionName FROM Sessions WHERE GrandPrixID = ?",
+        (grandprix_id,)
+    )
+    existing_names = {_normalize_session_key(r[0]) for r in cursor.fetchall()}
+
+    # Discover sessions from result tables
+    discovered = []
+    table_checks = [
+        ("PracticeResults", "SELECT DISTINCT SessionName FROM PracticeResults WHERE GrandPrixID = ?"),
+        ("PreQualifyingResults", "SELECT 'Pre-Qualifying' FROM PreQualifyingResults WHERE GrandPrixID = ? LIMIT 1"),
+        ("QualifyingResults", "SELECT 'Qualifying' FROM QualifyingResults WHERE GrandPrixID = ? LIMIT 1"),
+        ("WarmUpResults", "SELECT 'Warm-up' FROM WarmUpResults WHERE GrandPrixID = ? LIMIT 1"),
+        ("SprintResults", "SELECT 'Sprint' FROM SprintResults WHERE GrandPrixID = ? LIMIT 1"),
+        ("RaceResults", "SELECT 'Race' FROM RaceResults WHERE GrandPrixID = ? LIMIT 1"),
+    ]
+    for _tbl, query in table_checks:
+        try:
+            cursor.execute(query, (grandprix_id,))
+            for (sname,) in cursor.fetchall():
+                if sname and _normalize_session_key(sname) not in existing_names:
+                    discovered.append(sname)
+                    existing_names.add(_normalize_session_key(sname))
+        except sqlite3.OperationalError:
+            continue
+
+    cursor.execute("SELECT COALESCE(MAX(SessionNumber), 0) FROM Sessions WHERE GrandPrixID = ?", (grandprix_id,))
+    next_num = cursor.fetchone()[0] + 1
+    for sname in discovered:
+        upsert_session_record(cursor, grandprix_name, {
+            'name': sname,
+            'sessionnumber': next_num,
+            'wassessioncancelled': 0,
+        }, grandprix_id)
+        next_num += 1
+
+    # Infer approximate start/end times and re-sequence SessionNumber
+    cursor.execute(
+        """SELECT ID, SessionName, StartTimeTimestampUTC, EndTimeTimestampUTC,
+                  StartTimeTimestamp, EndTimeTimestamp, IfPreciseStartTime,
+                  IfApproximateStartTime, IfPreciseEndTime, IfApproximateEndTime,
+                  StartTimeinDatetimeUTC, EndTimeinDatetimeUTC, StartTimeinDatetime,
+                  EndTimeinDatetime, SessionTimezone
+           FROM Sessions WHERE GrandPrixID = ?""",
+        (grandprix_id,)
+    )
+    rows = cursor.fetchall()
+    if not rows:
+        return
+
+    race_dt = None
+    tz_name = None
+    for r in rows:
+        if r[14]:
+            tz_name = r[14]
+        if _normalize_session_key(r[1]) == 'race' and r[12]:
+            try:
+                race_dt = datetime.datetime.fromisoformat(r[12])
+            except ValueError:
+                pass
+    if race_dt is None and gp_date_str:
+        try:
+            d = datetime.date.fromisoformat(gp_date_str[:10])
+            race_dt = datetime.datetime(d.year, d.month, d.day, 14, 0, tzinfo=datetime.timezone.utc)
+        except ValueError:
+            race_dt = None
+
+    for r in rows:
+        sid, sname, start_utc_ts, end_utc_ts, start_loc_ts, end_loc_ts, p_start, a_start, p_end, a_end, start_utc_iso, end_utc_iso, start_loc_iso, end_loc_iso, s_tz = r
+        key = _normalize_session_key(sname)
+        changed = False
+
+        if start_utc_ts is None and race_dt is not None:
+            approx_local = None
+            is_monaco = 'monaco' in (grandprix_name or '').casefold()
+            if key == 'pre qualifying':
+                days_before = 3 if is_monaco else 2
+                d = (race_dt - datetime.timedelta(days=days_before)).date()
+                approx_local = race_dt.replace(year=d.year, month=d.month, day=d.day, hour=8, minute=0, second=0)
+            elif key == 'practice 1':
+                days_before = 3 if is_monaco else 2
+                d = (race_dt - datetime.timedelta(days=days_before)).date()
+                approx_local = race_dt.replace(year=d.year, month=d.month, day=d.day, hour=11, minute=0, second=0)
+            elif key == 'practice 2':
+                days_before = 3 if is_monaco else 2
+                d = (race_dt - datetime.timedelta(days=days_before)).date()
+                approx_local = race_dt.replace(year=d.year, month=d.month, day=d.day, hour=13 if 2000 <= year <= 2003 else 14, minute=0, second=0)
+            elif key == 'practice 3':
+                d = (race_dt - datetime.timedelta(days=1)).date()
+                approx_local = race_dt.replace(year=d.year, month=d.month, day=d.day, hour=9, minute=0, second=0)
+            elif key == 'practice 4':
+                d = (race_dt - datetime.timedelta(days=1)).date()
+                approx_local = race_dt.replace(year=d.year, month=d.month, day=d.day, hour=10, minute=15, second=0)
+            elif key == 'qualifying':
+                d = (race_dt - datetime.timedelta(days=1)).date()
+                approx_local = race_dt.replace(year=d.year, month=d.month, day=d.day, hour=13, minute=0, second=0)
+
+            if approx_local is not None:
+                approx_utc = approx_local.astimezone(datetime.timezone.utc)
+                start_utc_ts = int(approx_utc.timestamp())
+                offset_sec = int(approx_local.utcoffset().total_seconds()) if approx_local.utcoffset() else 0
+                start_loc_ts = start_utc_ts + offset_sec
+                start_utc_iso = approx_utc.isoformat(timespec='seconds')
+                start_loc_iso = approx_local.isoformat(timespec='seconds')
+                p_start = 0
+                a_start = 1
+                changed = True
+
+        if start_utc_ts is not None and end_utc_ts is None:
+            dur = _session_duration_minutes(sname, year)
+            end_utc_ts = start_utc_ts + dur * 60
+            end_loc_ts = (start_loc_ts + dur * 60) if start_loc_ts is not None else None
+            end_utc_dt = datetime.datetime.fromtimestamp(end_utc_ts, tz=datetime.timezone.utc)
+            end_utc_iso = end_utc_dt.isoformat(timespec='seconds')
+            if start_loc_iso:
+                try:
+                    end_loc_iso = (datetime.datetime.fromisoformat(start_loc_iso) + datetime.timedelta(minutes=dur)).isoformat(timespec='seconds')
+                except ValueError:
+                    end_loc_iso = end_utc_iso
+            p_end = 0
+            a_end = 1
+            changed = True
+
+        if changed:
+            cursor.execute(
+                """UPDATE Sessions
+                   SET StartTimeTimestampUTC = ?, EndTimeTimestampUTC = ?, StartTimeTimestamp = ?, EndTimeTimestamp = ?,
+                       IfPreciseStartTime = ?, IfApproximateStartTime = ?, IfPreciseEndTime = ?, IfApproximateEndTime = ?,
+                       StartTimeinDatetimeUTC = ?, EndTimeinDatetimeUTC = ?, StartTimeinDatetime = ?, EndTimeinDatetime = ?,
+                       SessionTimezone = COALESCE(SessionTimezone, ?)
+                   WHERE ID = ?""",
+                (start_utc_ts, end_utc_ts, start_loc_ts, end_loc_ts,
+                 _to_bool_int(p_start), _to_bool_int(a_start), _to_bool_int(p_end), _to_bool_int(a_end),
+                 start_utc_iso, end_utc_iso, start_loc_iso, end_loc_iso, s_tz or tz_name, sid)
+            )
+
+    # Re-sequence SessionNumber chronologically
+    cursor.execute("SELECT ID, SessionName, StartTimeTimestampUTC FROM Sessions WHERE GrandPrixID = ?", (grandprix_id,))
+    seq_rows = cursor.fetchall()
+    seq_rows.sort(key=lambda x: (x[2] if x[2] is not None else 9999999999, _SESSION_ORDER_WEIGHT.get(_normalize_session_key(x[1]), 90), x[0]))
+    # Temporary negative numbers to avoid UNIQUE(GrandPrixID, SessionNumber) collisions
+    for idx, (sid, _, _) in enumerate(seq_rows, start=1):
+        cursor.execute("UPDATE Sessions SET SessionNumber = ? WHERE ID = ?", (-idx, sid))
+    for idx, (sid, _, _) in enumerate(seq_rows, start=1):
+        cursor.execute("UPDATE Sessions SET SessionNumber = ? WHERE ID = ?", (idx, sid))
 
 
 def save_race_control_messages(cursor, year, round_number, grandprix_name, grandprix_id):
@@ -1103,9 +1354,6 @@ def save_historical_weather_data(cursor, year, round_number, grandprix_name, gra
 
     for session_id, session_name, start_ts_utc, end_ts_utc in sessions:
         if start_ts_utc is None:
-            # Skipped: sessions with only a date and no start/end time.
-            # Per maintainer, this is contingent on issue #10 (Sessions
-            # table upgrade) -- revisit once that lands.
             continue
 
         session_start = datetime.datetime.fromtimestamp(start_ts_utc, tz=datetime.timezone.utc).replace(tzinfo=None)

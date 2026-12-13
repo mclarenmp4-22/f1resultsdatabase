@@ -133,16 +133,27 @@ def update_start_times(db_path, seasons, races=None, dry_run=False, timeout=DEFA
 
             if existing:
                 session_id = existing[0]
+                end_utc_ts = utc_ts + 7200
+                end_local_ts = local_ts + 7200
+                end_utc_iso = (start_utc + datetime.timedelta(hours=2)).isoformat(timespec="seconds")
+                end_local_iso = (start_local + datetime.timedelta(hours=2)).isoformat(timespec="seconds")
                 cur.execute(
                     """UPDATE Sessions
-                       SET StartTimeTimestampUTC = ?,
-                           StartTimeTimestamp = ?,
-                           IfPreciseStartTime = 1,
-                           StartTimeinDatetimeUTC = ?,
-                           StartTimeinDatetime = ?,
-                           SessionTimezone = ?
+                       SET StartTimeTimestampUTC = COALESCE(StartTimeTimestampUTC, ?),
+                           EndTimeTimestampUTC = COALESCE(EndTimeTimestampUTC, ?),
+                           StartTimeTimestamp = COALESCE(StartTimeTimestamp, ?),
+                           EndTimeTimestamp = COALESCE(EndTimeTimestamp, ?),
+                           IfPreciseStartTime = COALESCE(IfPreciseStartTime, 1),
+                           IfApproximateStartTime = COALESCE(IfApproximateStartTime, 0),
+                           IfPreciseEndTime = COALESCE(IfPreciseEndTime, 0),
+                           IfApproximateEndTime = COALESCE(IfApproximateEndTime, 1),
+                           StartTimeinDatetimeUTC = COALESCE(StartTimeinDatetimeUTC, ?),
+                           EndTimeinDatetimeUTC = COALESCE(EndTimeinDatetimeUTC, ?),
+                           StartTimeinDatetime = COALESCE(StartTimeinDatetime, ?),
+                           EndTimeinDatetime = COALESCE(EndTimeinDatetime, ?),
+                           SessionTimezone = COALESCE(SessionTimezone, ?)
                        WHERE ID = ?""",
-                    (utc_ts, local_ts, utc_iso, local_iso, tz_name, session_id),
+                    (utc_ts, end_utc_ts, local_ts, end_local_ts, utc_iso, end_utc_iso, local_iso, end_local_iso, tz_name, session_id),
                 )
             else:
                 cur.execute(
@@ -150,14 +161,19 @@ def update_start_times(db_path, seasons, races=None, dry_run=False, timeout=DEFA
                     (gp_id,),
                 )
                 session_number = cur.fetchone()[0]
+                end_utc_ts = utc_ts + 7200
+                end_local_ts = local_ts + 7200
+                end_utc_iso = (start_utc + datetime.timedelta(hours=2)).isoformat(timespec="seconds")
+                end_local_iso = (start_local + datetime.timedelta(hours=2)).isoformat(timespec="seconds")
                 cur.execute(
                     """INSERT INTO Sessions (
                            GrandPrix, SessionName, SessionNumber, WasSessionCancelled,
                            StartTimeTimestampUTC, EndTimeTimestampUTC, StartTimeTimestamp, EndTimeTimestamp,
-                           IfPreciseStartTime, StartTimeinDatetimeUTC, EndTimeinDatetimeUTC,
+                           IfPreciseStartTime, IfApproximateStartTime, IfPreciseEndTime, IfApproximateEndTime,
+                           StartTimeinDatetimeUTC, EndTimeinDatetimeUTC,
                            StartTimeinDatetime, EndTimeinDatetime, SessionTimezone, GrandPrixID
-                       ) VALUES (?, 'Race', ?, 0, ?, NULL, ?, NULL, 1, ?, NULL, ?, NULL, ?, ?)""",
-                    (gp_name, session_number, utc_ts, local_ts, utc_iso, local_iso, tz_name, gp_id),
+                       ) VALUES (?, 'Race', ?, 0, ?, ?, ?, ?, 1, 0, 0, 1, ?, ?, ?, ?, ?, ?)""",
+                    (gp_name, session_number, utc_ts, end_utc_ts, local_ts, end_local_ts, utc_iso, end_utc_iso, local_iso, end_local_iso, tz_name, gp_id),
                 )
             conn.commit()
 
