@@ -81,9 +81,12 @@ jobs:
       - name: Check out backfill branch
         uses: actions/checkout@v4
 
+      - name: Install Xvfb
+        run: sudo apt-get update && sudo apt-get install -y xvfb
+
       - name: Test the existing SeleniumBase page flow once
         run: |
-          python - <<'PY'
+          xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" python - <<'PY'
           import json
           from seleniumbase import sb_cdp
           from scrapers.scrape_schedules_and_old_qualifying_results import _RACE_LINKS_JS
@@ -145,6 +148,9 @@ jobs:
       - name: Set up Chrome
         uses: browser-actions/setup-chrome@v1
 
+      - name: Install Xvfb
+        run: sudo apt-get update && sudo apt-get install -y xvfb
+
       - name: Prevent duplicate v2.10.4 release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -200,7 +206,7 @@ jobs:
         timeout-minutes: 330
         run: |
           set -o pipefail
-          python updaters/update_schedules_and_old_qualifying_results.py \
+          xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" python updaters/update_schedules_and_old_qualifying_results.py \
             --seasons 1961-1982 \
             --db sessionresults.db \
             --continue-on-error \
@@ -278,6 +284,9 @@ jobs:
       - name: Set up Chrome
         uses: browser-actions/setup-chrome@v1
 
+      - name: Install Xvfb
+        run: sudo apt-get update && sudo apt-get install -y xvfb
+
       - name: Download previous database checkpoint
         uses: actions/download-artifact@v4
         with:
@@ -290,7 +299,7 @@ jobs:
         timeout-minutes: 330
         run: |
           set -o pipefail
-          python updaters/update_schedules_and_old_qualifying_results.py \
+          xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" python updaters/update_schedules_and_old_qualifying_results.py \
             --seasons 1983-2005 \
             --db sessionresults.db \
             --continue-on-error \
@@ -368,6 +377,9 @@ jobs:
       - name: Set up Chrome
         uses: browser-actions/setup-chrome@v1
 
+      - name: Install Xvfb
+        run: sudo apt-get update && sudo apt-get install -y xvfb
+
       - name: Download previous database checkpoint
         uses: actions/download-artifact@v4
         with:
@@ -380,7 +392,7 @@ jobs:
         timeout-minutes: 330
         run: |
           set -o pipefail
-          python updaters/update_schedules_and_old_qualifying_results.py \
+          xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" python updaters/update_schedules_and_old_qualifying_results.py \
             --seasons 2006-2015 \
             --db sessionresults.db \
             --continue-on-error \
@@ -461,6 +473,9 @@ jobs:
       - name: Set up Chrome
         uses: browser-actions/setup-chrome@v1
 
+      - name: Install Xvfb
+        run: sudo apt-get update && sudo apt-get install -y xvfb
+
       - name: Download previous database checkpoint
         uses: actions/download-artifact@v4
         with:
@@ -473,7 +488,7 @@ jobs:
         timeout-minutes: 330
         run: |
           set -o pipefail
-          python updaters/update_schedules_and_old_qualifying_results.py \
+          xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" python updaters/update_schedules_and_old_qualifying_results.py \
             --seasons 2016-2026 \
             --db sessionresults.db \
             --continue-on-error \
