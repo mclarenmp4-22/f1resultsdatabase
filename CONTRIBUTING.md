@@ -211,12 +211,14 @@ Verifying existing data against primary sources and reporting what's wrong is al
 
 ## Licensing
 
-This project uses a split licence. By contributing, you agree that your contributions are licensed under the same terms:
+This project uses separate licences for code, database content, and third-party source material. By contributing, you agree that your contributions are licensed under the applicable project terms:
 
-- **Code** under the [GNU General Public License v3](LICENCE.txt).
+- **Code** under the [GNU Affero General Public License v3 (AGPLv3)](LICENCE.txt).
 - **Data** under the [Open Database License v1.0](DATA-LICENCE.txt).
+- **RaceReports source text** is imported from Wikipedia and retains its applicable source licence, generally CC BY-SA 4.0 and GFDL. See [Wikipedia's reuse guide](https://en.wikipedia.org/wiki/Wikipedia:Reusing_Wikipedia_content).
+- **Open-Meteo historical weather and elevation data** are under CC BY 4.0 and require attribution to Open-Meteo, a licence link, and an indication of changes where applicable. See [Open-Meteo's licence information](https://open-meteo.com/en/license).
 
-This keeps both the scraper and the compiled historical data open and accessible to everyone, permanently.
+Third-party material remains under its own terms; project licensing does not override those terms.
 
 ---
 

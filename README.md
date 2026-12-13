@@ -81,6 +81,8 @@ This database has every single Grand Prix part of the _World Championship_. It d
   30. [CircuitMarkers](#30-circuitmarkers)
   31. [RedFlags](#27-redflags)
   32. [TelemetryIndex](#32-telemetryindex)
+  33. [HistoricalRaceTiming](#33-historicalracetiming)
+  34. [VSC_SC_Phases](#34-vsc_sc_phases)
 - [Roadmap](#roadmap)
 - [Contributing](#contributing)
 - [Code of Conduct](https://github.com/mclarenmp4-22/f1resultsdatabase/blob/main/CODE_OF_CONDUCT.md)
@@ -174,6 +176,12 @@ python updaters/update_telemetry.py 2026
 ```
 This accepts a season, a full Grand Prix name such as `"2026 Australian Grand Prix"`, or `all` for every season since 2018 (several GB). Anything already downloaded is skipped, so it is safe to re-run or interrupt.
 
+To refresh schedules and qualifying data from formula1db.com for a season range:
+```bash
+python updaters/update_schedules_and_old_qualifying_results.py --seasons 1961-2026 --continue-on-error --max-consecutive-errors 3 --failure-report backfill-failures.txt
+```
+The updater commits each completed Grand Prix independently. With `--continue-on-error`, a failed Grand Prix is rolled back, recorded in the failure report, and the next one is attempted; `--max-consecutive-errors` stops a run after repeated failures. Race links are selected by their displayed Grand Prix name after the page is loaded, rather than relying on a fixed list-item selector. Use `--db PATH` to select a database file; `--dry-run` still rolls back all changes.
+
 ## Update race reports only:
 If you only want to refresh race reports in the `RaceReports` table, you can use:
 ```bash
@@ -222,6 +230,21 @@ python writedb.py --updateracereport from race "2026 Japanese Grand Prix"
 ```
 
 Race names are matched case-insensitively. This command updates only the `RaceReports` table and does not run the full database update flow.
+
+## Optional: gap, interval and SC/VSC phases for 2014-2017 (TUMFTM database):
+The [TUMFTM f1-timing-database](https://github.com/TUMFTM/f1-timing-database) has lap-by-lap race data for 2014-2019, built on the Ergast API. It is not part of this repository. Download `F1_timingdata_2014_2019.sqlite` from it and point `F1_TUM_DATABASE` at the file:
+```bash
+export F1_TUM_DATABASE=path/to/F1_timingdata_2014_2019.sqlite   # PowerShell: $env:F1_TUM_DATABASE = "path\to\F1_timingdata_2014_2019.sqlite"
+python updaters/update_tum_timing.py --seasons 2014-2017 --dry-run   # load and report, then roll back
+python updaters/update_tum_timing.py --seasons 2014-2017
+```
+With `F1_TUM_DATABASE` set, `writedb.py` loads it for the 2014-2017 races as well. For each race it:
+- fills [HistoricalRaceTiming](#33-historicalracetiming) and [VSC_SC_Phases](#34-vsc_sc_phases), replacing any rows of that race;
+- fills the empty `TyreCompound` and `StintNumber` of the race laps in `LapByLap` (this covers 2014 and the 2015 Hungarian and Mexican Grands Prix, which motorsport.com does not have). Tyres that are already stored, for example from motorsport.com, are never overwritten; races where TUM disagrees are printed (`--details` lists the laps);
+- leaves a driver untouched, and prints it, when his `LapByLap` lap times differ from TUM's (a sign that `LapByLap` holds another driver's laps in that race);
+- fills `TyreAge` only with `--tyre-age`, because TUM's tyre age is modelled rather than observed (see the notes of `LapByLap.TyreAge`).
+
+`python updaters/compare_tum_timing.py --tum <file>` compares the two databases lap by lap without writing anything. TUM has no sector times. Its data is licensed [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/) and needs attribution (see `THIRD_PARTY_NOTICES.md`); check that licence before redistributing a database that contains it.
 
 ## Reset/initialise the database:
 If, for whatever reason, you want to wipe out all the data in the database or you want to create the database with all the tables and columns, run this command:
@@ -1096,13 +1119,13 @@ Only rows with `StatsF1Data IS NULL` are scraped. Ollama is required only for `l
     - **Session**: Name of the session. _TEXT_
     - **Time**: Lap time. Available from 1996. _TEXT_
     - **TimeInSeconds**: Lap time in seconds. _REAL_
-    - **TyreCompound**: The tyre compound used on this lap (Soft, Medium, Hard, etc.). For the 2015-2017 races this comes from the motorsport.com tyre history, placed on laps with the pit stops in PitStopSummary; a driver whose stints do not fit his pit stops is left empty. _TEXT_
+    - **TyreCompound**: The tyre compound used on this lap (Soft, Medium, Hard, etc.). For the 2015-2017 races this comes from the motorsport.com tyre history, placed on laps with the pit stops in PitStopSummary; a driver whose stints do not fit his pit stops is left empty. Where the optional [TUMFTM database](#optional-gap-interval-and-scvsc-phases-for-2014-2017-tumftm-database) is loaded, the compounds still empty are filled from it, including all of 2014. _TEXT_
     - **StintNumber**: The current stint number for the driver. A stint is a period of time during which the driver did not pass through the pit lane.  A new stint starts the lap in which the driver exits the pit lane. So, even if the driver does not change tyres, a new stint is started. _INTEGER_
     - **Sector1Time**: Time spent in Sector 1. _REAL_
     - **Sector2Time**: Time spent in Sector 2. _REAL_
     - **Sector3Time**: Time spent in Sector 3. _REAL_
-    - **TyreAge**: Number of laps the current set of tyres has done, in all sessions, not just the current session. _INTEGER_
-    - **TrackStatus**: Condition of the track (Green, Yellow, SC, VSC, etc.). StatsF1 lap-by-lap annotations covers the 1973 Canadian Grand Prix onwards and distinguish VSC from SC from 2015 onward. Other track-status flags from 2018 onward are also available from TracingInsights. _TEXT_
+    - **TyreAge**: Number of laps the current set of tyres has done, in all sessions, not just the current session. For 2015-2017 it comes from motorsport.com where that gives lap counts. The TUMFTM tyre age (`update_tum_timing.py --tyre-age`) is modelled: top-10 starters are given 2 laps at the start and every set fitted at a pit stop counts as new, so used sets are under-aged. _INTEGER_
+    - **TrackStatus**: Condition of the track (Green, Yellow, SC, VSC, etc.).  Safety Car info is available from the first ever deployment of the safety car (1973 Canadian Grand Prix). From 2015 onwards, Virtual Safety Car data is available and from 2018 onwards flags are also available from the FastF1/TracingInsights data. [VSC_SC_Phases](#34-vsc_sc_phases) gives precise start and end times mid-lap for VSC and SC where the TUMFTM database is loaded. _TEXT_
     - **QualifyingSegment**: For qualifying laps, which segment (Q1, Q2, Q3, SQ1, SQ2, SQ3) it belongs to. _TEXT_
     - **SessionLapStartTime**: The session time in which the lap was started, for example, if the lap was started 30 minutes into the session, it would be 30:00.000 _TEXT_
     - **SessionLapStartTimeInSeconds**: Session lap start time in seconds. _REAL_
@@ -1508,6 +1531,40 @@ Files are laid out as `telemetry/<Season>/<GrandPrixID>/<SessionID>/<DriverID>.p
 **About the sampling rate:** samples are not evenly spaced. The rate varies by season and session, from roughly 4 to 9 samples per second (most are around 7.5), because the car data and position streams are merged (FastF1 does the same). Not every channel is measured at that rate (throttle, for example, changes about 4.5 times a second), so some values are interpolated between real readings. Use `time_ms` rather than assuming a fixed interval.
 
 
+33. ### HistoricalRaceTiming:
+This table has the elapsed race time, the gap to the leader and the interval to the car ahead of every driver at the end of every lap of the 2014-2017 races. It comes from the optional [TUMFTM f1-timing-database](https://github.com/TUMFTM/f1-timing-database) (see [above](#optional-gap-interval-and-scvsc-phases-for-2014-2017-tumftm-database)), which is built on the Ergast API, and is empty unless that database is loaded.
+
+**Columns:**
+
+- **GrandPrix**: Name of the Grand Prix. _TEXT_
+- **Number**: Car number. _INTEGER_
+- **Driver**: Driver name. _TEXT_
+- **Lap**: Lap number, matching `LapByLap.Lap`. There is no row for a lap the driver did not complete, and none for the formation lap. _INTEGER_
+- **RaceTimeInSeconds**: Elapsed race time at the end of the lap, from the start of the race. Equal to the sum of the driver's lap times. _REAL_
+- **GapToLeaderInSeconds**: The driver's elapsed time at the end of the lap minus the race leader's elapsed time at the end of the same lap number. A lapped driver is compared at the same lap count, not at the same moment, so this is not the "+1 lap" of the official classification and can be larger than a lap time. 0 for the leader. _REAL_
+- **IntervalInSeconds**: The same difference to the driver in the position directly ahead at the end of the lap. _REAL_
+- **SessionID**: Foreign key to Sessions (the race). _INTEGER_
+- **GrandPrixID**: Foreign key to GrandsPrix. _INTEGER_
+- **DriverID**: Foreign key to Drivers. _INTEGER_
+
+34. ### VSC_SC_Phases:
+This table has the Safety Car and Virtual Safety Car phases of the 2014-2017 races, with the two told apart (which `LapByLap.TrackStatus` cannot do for 2015-2017). It comes from the optional TUMFTM database and is empty unless that is loaded. The Virtual Safety Car was introduced in 2015, so 2014 has Safety Car phases only.
+
+**Columns:**
+
+- **GrandPrix**: Name of the Grand Prix. _TEXT_
+- **PhaseNumber**: Order of the phase in the race, starting at 1. _INTEGER_
+- **PhaseType**: `SC` for a Safety Car phase, `VSC` for a Virtual Safety Car phase. _TEXT_
+- **StartLap**: Lap on which the phase began. _INTEGER_
+- **EndLap**: Lap on which the phase ended. _INTEGER_
+- **StartRaceTimeInSeconds**: Race time at which the phase began. _REAL_
+- **EndRaceTimeInSeconds**: Race time at which the phase ended. _REAL_
+- **StartRaceProgress**: Laps completed by the race leader when the phase began, as a decimal (11.107 is 10.7% of the way through lap 12). The decimal part is the share of the final lap time, not of the track length. _REAL_
+- **EndRaceProgress**: The same when the phase ended. _REAL_
+- **SessionID**: Foreign key to Sessions (the race). _INTEGER_
+- **GrandPrixID**: Foreign key to GrandsPrix. _INTEGER_
+
+
 ## Roadmap:
 Please check our [roadmap](https://github.com/mclarenmp4-22/f1resultsdatabase/blob/main/ROADMAP.md) for the next steps.
 
@@ -1520,10 +1577,12 @@ This project is governed by our [Code of Conduct](https://github.com/mclarenmp4-
 
 ## ⚖️ Licensing & Legal Terms
 
-This project uses a split-licensing model to ensure that both the scraper application and the compiled historical data remain open, public, and accessible to everyone forever.
+This project uses separate licences for its code, database, and third-party source material. The code is licensed under the **GNU Affero General Public License v3 (AGPLv3)**; the database is licensed under the **Open Database License (ODbL) v1.0**. See [LICENCE.txt](LICENCE.txt) and [DATA-LICENCE.txt](DATA-LICENCE.txt).
 
-* **Scraper Code:** Licensed under the **GNU General Public License v3 (GPLv3)**. Any modified versions of this code must also be made open-source under the same license. See [LICENSE.txt](https://github.com/f1database/f1database/blob/main/LICENSE.txt) for details.
+* **Code:** Licensed under the **GNU Affero General Public License v3 (AGPLv3)**. See [LICENCE.txt](LICENCE.txt) for the full terms.
 * **F1 Database/Datasets:** Licensed under the **Open Database License (ODbL) v1.0**. You are free to share, modify, and use the database. However, any altered or derivative versions of this database must also be released under the ODbL to keep the facts open-source. See [DATA-LICENCE.txt](https://github.com/f1database/f1database/blob/main/DATA-LICENCE.txt) for details.
+* **RaceReports:** The narrative text is sourced from Wikipedia and remains subject to the applicable Wikipedia contributor licence, generally **CC BY-SA 4.0** and the **GNU Free Documentation License (GFDL)**. Reuse requires attribution and compliance with applicable share-alike terms; see [Wikipedia's reuse guide](https://en.wikipedia.org/wiki/Wikipedia:Reusing_Wikipedia_content) and [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The database's ODbL does not replace the licence on this source text.
+* **Historical weather and elevation data:** Data retrieved from Open-Meteo is licensed under **CC BY 4.0**. Attribute Open-Meteo as the source, link to [Open-Meteo](https://open-meteo.com/) and the [CC BY 4.0 licence](https://creativecommons.org/licenses/by/4.0/), and indicate changes where applicable. Open-Meteo may also draw from upstream providers; consult its [licensing information](https://open-meteo.com/en/license).
 * **Telemetry files:** The Parquet files in `telemetry/` are third-party data and keep their own licences; they are not relicensed under the ODbL. Files from TracingInsights are licensed under the **Apache License 2.0**: keep the licence and notice in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) with them if you redistribute them. Files with `Source = 'FastF1'` were downloaded from the Formula 1 live timing service with the F1 TV account of whoever ran the scraper, so check the F1 TV terms of use before sharing them.
 
 ---

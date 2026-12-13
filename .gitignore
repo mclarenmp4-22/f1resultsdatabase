@@ -15,4 +15,5 @@ wikipedia_circuit_directions.json
 /assets/tessdata/
 tests/
 /telemetry/
+sessionresults.backup.db
 /tests
